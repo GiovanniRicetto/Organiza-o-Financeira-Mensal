@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#006A5E" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1513" media="(prefers-color-scheme: dark)">
+  <title>Organização Financeira Mensal</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-top">
+      <div class="brand-group">
+        <img src="/icon.svg" alt="" width="36" height="36">
+        <div>
+          <h1 class="app-title">ORGANIZAÇÃO FINANCEIRA MENSAL</h1>
+          <p class="app-subtitle">
+            Painel Consolidado · <span id="active-filter-summary" class="filter-summary-badge">Dezembro · Todos os anos · Todos (Geral)</span> · <span id="storage-status-pill" class="filter-summary-badge">Armazenamento: Local</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <md-outlined-button id="btn-export">
+          <md-icon slot="icon">file_download</md-icon>
+          Exportar JSON
+        </md-outlined-button>
+        <md-outlined-button id="btn-import">
+          <md-icon slot="icon">file_upload</md-icon>
+          Importar JSON
+        </md-outlined-button>
+        <input id="input-import" type="file" accept="application/json,.json" hidden>
+        <md-outlined-button id="btn-reset">
+          <md-icon slot="icon">restore</md-icon>
+          Restaurar Exemplo
+        </md-outlined-button>
+        <md-outlined-button id="btn-help">
+          <md-icon slot="icon">help_outline</md-icon>
+          Ajuda
+        </md-outlined-button>
+        <md-outlined-button id="btn-logout">
+          <md-icon slot="icon">logout</md-icon>
+          Sair
+        </md-outlined-button>
+      </div>
+    </div>
+
+    <div class="tabs-wrap">
+      <md-tabs id="tabs" aria-label="Módulos financeiros">
+        <md-primary-tab data-tab="resumo">
+          <md-icon slot="icon">dashboard</md-icon>
+          Resumo
+        </md-primary-tab>
+        <md-primary-tab data-tab="entradas">
+          <md-icon slot="icon">swap_vert</md-icon>
+          Entradas e Gastos
+        </md-primary-tab>
+        <md-primary-tab data-tab="cartao">
+          <md-icon slot="icon">credit_card</md-icon>
+          Cartão de Crédito
+        </md-primary-tab>
+        <md-primary-tab data-tab="dividas">
+          <md-icon slot="icon">account_balance</md-icon>
+          Dívidas Ativas
+        </md-primary-tab>
+        <md-primary-tab data-tab="investimentos">
+          <md-icon slot="icon">trending_up</md-icon>
+          Investimentos
+        </md-primary-tab>
+        <md-primary-tab data-tab="planejamento">
+          <md-icon slot="icon">event_note</md-icon>
+          Planejamento
+        </md-primary-tab>
+        <md-primary-tab data-tab="metas">
+          <md-icon slot="icon">flag</md-icon>
+          Metas e Patrimônio
+        </md-primary-tab>
+      </md-tabs>
+    </div>
+  </header>
+
+  <main id="app-main" class="app-main" tabindex="-1"></main>
+
+  <div id="fab-backdrop" class="fab-backdrop" hidden></div>
+  <div class="fab-container">
+    <div id="filter-panel" class="fab-filter-panel" role="dialog" aria-label="Filtros globais" hidden>
+      <p class="fab-filter-title">Filtros Globais</p>
+      <md-outlined-select id="filter-mes" label="Mês Selecionado" menu-positioning="fixed"></md-outlined-select>
+      <md-outlined-select id="filter-ano" label="Ano" menu-positioning="fixed"></md-outlined-select>
+      <md-outlined-select id="filter-visao" label="Visualização" menu-positioning="fixed">
+        <md-select-option value="Todos" selected><div slot="headline">Todos (Geral)</div></md-select-option>
+        <md-select-option value="Ana"><div slot="headline">Ana</div></md-select-option>
+        <md-select-option value="Giovanni"><div slot="headline">Giovanni</div></md-select-option>
+        <md-select-option value="Conjunto"><div slot="headline">Conjunto</div></md-select-option>
+      </md-outlined-select>
+    </div>
+
+    <div id="fab-menu" class="fab-menu" role="menu" aria-label="Inserção rápida" hidden>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="despesa">
+        <md-icon slot="icon">shopping_cart</md-icon>
+        Nova Despesa
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="receita">
+        <md-icon slot="icon">payments</md-icon>
+        Nova Receita
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="cartao_compra">
+        <md-icon slot="icon">credit_card</md-icon>
+        Compra no Cartão
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="divida">
+        <md-icon slot="icon">account_balance</md-icon>
+        Nova Dívida
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="investimento">
+        <md-icon slot="icon">trending_up</md-icon>
+        Novo Investimento
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="provisao">
+        <md-icon slot="icon">event_note</md-icon>
+        Nova Provisão
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="assinatura">
+        <md-icon slot="icon">subscriptions</md-icon>
+        Nova Assinatura
+      </md-filled-tonal-button>
+      <md-filled-tonal-button type="button" role="menuitem" data-quick-add="meta">
+        <md-icon slot="icon">flag</md-icon>
+        Nova Meta
+      </md-filled-tonal-button>
+    </div>
+
+    <div class="fab-row">
+      <md-fab id="fab-filter" variant="secondary" aria-label="Filtros globais" aria-expanded="false" title="Filtros (Mês, Ano e Visualização)">
+        <md-icon slot="icon">filter_list</md-icon>
+      </md-fab>
+      <md-fab id="fab-quick-add" variant="primary" aria-label="Adicionar lançamento rápido" aria-expanded="false" title="Inserção rápida">
+        <md-icon slot="icon">add</md-icon>
+      </md-fab>
+    </div>
+  </div>
+
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <script type="module" src="/build/app.js"></script>
+</body>
+</html>

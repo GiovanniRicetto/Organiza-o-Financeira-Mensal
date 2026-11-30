@@ -3,5 +3,8 @@
 node_modules
 tests
 coverage
+.github
+sonar-project.properties
+GEMINI.md
 .env
 .env.*

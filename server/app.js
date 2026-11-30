@@ -5,6 +5,8 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { getConfig } from './config.js';
 import { verifyPassword, safeEqualStr, signSession, verifySession } from './auth.js';
+import { createDbStore } from './db.js';
+import { validateImport } from '../client/app/storage.js';
 import {
   securityHeaders,
   createGlobalLimiter,
@@ -23,6 +25,7 @@ const SESSION_COOKIE = 'ofm_session';
 export function createApp(overrides = {}) {
   const baseConfig = getConfig();
   const config = { ...baseConfig, ...overrides };
+  const db = overrides.dbStore || createDbStore({ connectionString: config.databaseUrl });
 
   let effectiveSecret = config.sessionSecret;
   if (!config.isProduction && (!effectiveSecret || effectiveSecret.length < 32)) {
@@ -39,7 +42,8 @@ export function createApp(overrides = {}) {
   app.use(securityHeaders());
   app.use(createGlobalLimiter());
   app.use(cookieParser());
-  app.use(express.json({ limit: '10kb' }));
+  app.use('/api/auth', express.json({ limit: '10kb' }));
+  app.use('/api/state', express.json({ limit: '1mb' }));
   app.use(checkOrigin);
 
   // Arquivos públicos (manifest, icon, robots.txt)
@@ -106,6 +110,7 @@ export function createApp(overrides = {}) {
       effectiveSecret
     );
 
+    res.setHeader('Cache-Control', 'no-store');
     res.cookie(SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: 'strict',
@@ -118,6 +123,7 @@ export function createApp(overrides = {}) {
   });
 
   app.post('/api/auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.clearCookie(SESSION_COOKIE, {
       httpOnly: true,
       sameSite: 'strict',
@@ -128,6 +134,7 @@ export function createApp(overrides = {}) {
   });
 
   app.get('/api/auth/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const session = readSession(req);
     if (!session) {
       return res.status(401).json({ authenticated: false });
@@ -142,10 +149,14 @@ export function createApp(overrides = {}) {
       req.user = session.u;
       return next();
     }
+    const acceptHeader = req.get('accept') || '';
     const wantsHtml =
       req.method === 'GET' &&
-      (req.path === '/' || req.path === '/index.html' || req.accepts(['html', 'json']) === 'html');
-    if (wantsHtml && !req.path.startsWith('/app/') && !req.path.startsWith('/vendor/') && !req.path.startsWith('/api/')) {
+      (req.path === '/' || req.path === '/index.html' || acceptHeader.includes('text/html')) &&
+      !req.path.startsWith('/build/') &&
+      !req.path.startsWith('/api/') &&
+      !req.path.startsWith('/app/');
+    if (wantsHtml) {
       return res.redirect(302, '/login');
     }
     return res.status(401).json({ error: 'Não autenticado.' });
@@ -164,8 +175,55 @@ export function createApp(overrides = {}) {
     return res.sendFile(path.join(CLIENT_DIR, 'index.html'));
   });
 
-  app.use('/app', express.static(path.join(CLIENT_DIR, 'app'), { index: false, dotfiles: 'deny' }));
-  app.use('/vendor', express.static(path.join(CLIENT_DIR, 'vendor'), { index: false, dotfiles: 'deny' }));
+  app.get('/build/app.js', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const bundleName = config.appMode === 'test' ? 'app.test.js' : 'app.prod.js';
+    return res.sendFile(path.join(CLIENT_DIR, 'build', bundleName));
+  });
+
+  app.get('/api/state', async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!db.isConfigured()) {
+        return res.json({ configured: false, storage: 'local', state: null });
+      }
+      const record = await db.getState(config.appMode);
+      return res.json({
+        configured: true,
+        storage: 'postgres',
+        state: record?.state || null,
+        version: record?.version || 0,
+        updatedAt: record?.updatedAt || null
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  app.put('/api/state', async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!db.isConfigured()) {
+        return res.status(503).json({ error: 'Banco de dados não configurado.' });
+      }
+      const validated = validateImport(req.body);
+      if (!validated.ok) {
+        return res.status(400).json({
+          error: validated.errors[0] || 'Dados inválidos.',
+          errors: validated.errors
+        });
+      }
+      const saved = await db.saveState(config.appMode, validated.state);
+      return res.json({
+        ok: true,
+        storage: 'postgres',
+        version: saved.version,
+        updatedAt: saved.updatedAt
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
 
   app.use((req, res) => {
     res.status(404).json({ error: 'Não encontrado.' });

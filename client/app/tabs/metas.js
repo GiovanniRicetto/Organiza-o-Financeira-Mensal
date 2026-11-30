@@ -1,0 +1,216 @@
+import { formatBRL, formatMesAno, formatPct } from '../format.js';
+import { RESPONSAVEIS } from '../schema.js';
+import { resumoMetas, evolucaoPatrimonial, registrarSnapshot } from '../calc.js';
+import { generateId } from '../storage.js';
+import { h, mdButton, dataTable, badge, progressBar, openForm, confirmDialog, toast, moneySpan } from '../ui.js';
+import { renderLineChart } from '../charts.js';
+
+export function render(container, { state, filters, setState, today }) {
+  const metasData = resumoMetas(state, filters.visao, today);
+  const evolucao = evolucaoPatrimonial(state.patrimonio);
+
+  const abrirFormMeta = async (existing = null) => {
+    const defaultYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const res = await openForm({
+      title: existing ? 'Editar Meta Financeira' : 'Nova Meta Financeira',
+      values: existing || {
+        prazo: defaultYm,
+        valorGuardado: 0,
+        responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
+      },
+      fields: [
+        { name: 'objetivo', label: 'Objetivo', type: 'text' },
+        { name: 'prazo', label: 'Prazo (Mês/Ano)', type: 'month' },
+        { name: 'valorAlvo', label: 'Valor Alvo (R$)', type: 'money', min: 0 },
+        { name: 'valorGuardado', label: 'Valor Guardado (R$)', type: 'money', min: 0 },
+        { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS }
+      ]
+    });
+    if (!res) return;
+
+    if (existing) {
+      setState((prev) => ({
+        ...prev,
+        metas: prev.metas.map((m) => (m.id === existing.id ? { ...m, ...res } : m))
+      }));
+      toast('Meta atualizada.');
+    } else {
+      setState((prev) => ({
+        ...prev,
+        metas: [...prev.metas, { id: generateId('meta'), ...res }]
+      }));
+      toast('Meta adicionada.');
+    }
+  };
+
+  const abrirFormPatrimonio = async (existing = null) => {
+    const defaultYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const res = await openForm({
+      title: existing ? 'Editar Registro Patrimonial' : 'Novo Registro Patrimonial',
+      values: existing || { periodo: defaultYm, investido: 0, dividas: 0, observacao: '' },
+      fields: [
+        { name: 'periodo', label: 'Mês/Ano', type: 'month' },
+        { name: 'investido', label: 'Patrimônio Investido (R$)', type: 'money', min: 0 },
+        { name: 'dividas', label: 'Saldo Devedor Dívidas (R$)', type: 'money', min: 0 },
+        { name: 'observacao', label: 'Observações', type: 'text', required: false }
+      ]
+    });
+    if (!res) return;
+
+    if (existing) {
+      setState((prev) => ({
+        ...prev,
+        patrimonio: prev.patrimonio.map((p) => (p.id === existing.id ? { ...p, ...res } : p))
+      }));
+      toast('Registro patrimonial atualizado.');
+    } else {
+      setState((prev) => ({
+        ...prev,
+        patrimonio: [...prev.patrimonio, { id: generateId('pat'), ...res }]
+      }));
+      toast('Registro patrimonial adicionado.');
+    }
+  };
+
+  // Tabela 1 (esquerda) — METAS FINANCEIRAS COM PRAZO
+  const secMetas = h(
+    'section',
+    { className: 'section-card' },
+    h(
+      'div',
+      { className: 'section-header' },
+      h('h2', { className: 'section-title' }, 'METAS FINANCEIRAS COM PRAZO'),
+      h(
+        'div',
+        { className: 'section-actions' },
+        mdButton({ variant: 'filled', label: 'Nova Meta', icon: 'add', onClick: () => abrirFormMeta() })
+      )
+    ),
+    dataTable({
+      columns: [
+        { key: 'objetivo', label: 'Objetivo' },
+        { key: 'prazo', label: 'Prazo (Mês/Ano)', render: (r) => formatMesAno(r.prazo), renderTotal: () => '' },
+        { key: 'valorAlvo', label: 'Valor Alvo (R$)', align: 'num', render: (r) => formatBRL(r.valorAlvo) },
+        { key: 'valorGuardado', label: 'Valor Guardado (R$)', align: 'num', render: (r) => formatBRL(r.valorGuardado) },
+        { key: 'faltaGuardar', label: 'Falta Guardar (R$)', align: 'num', render: (r) => formatBRL(r.faltaGuardar) },
+        { key: 'progresso', label: 'Progresso (%)', align: 'num', render: (r) => progressBar(r.progresso), renderTotal: (t) => formatPct(t.progresso, 1) },
+        { key: 'status', label: 'Status', render: (r) => badge(r.status), renderTotal: () => '-' },
+        { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel), renderTotal: () => '-' }
+      ],
+      rows: metasData.rows,
+      extraFooterRows: [
+        {
+          objetivo: 'TOTAL METAS ATIVAS (EM ANDAMENTO)',
+          ...metasData.metasTotais.ativas
+        }
+      ],
+      totalRow: {
+        objetivo: 'TOTAL GERAL CONSOLIDADO',
+        ...metasData.metasTotais.geral
+      },
+      onEdit: (m) => abrirFormMeta(m),
+      onDelete: async (m) => {
+        const ok = await confirmDialog('Excluir Meta', `Deseja excluir a meta "${m.objetivo}"?`, 'Excluir');
+        if (!ok) return;
+        setState((prev) => ({
+          ...prev,
+          metas: prev.metas.filter((item) => item.id !== m.id)
+        }));
+        toast('Meta excluída.');
+      }
+    })
+  );
+
+  // Tabela 2 (direita) — METAS POR RESPONSÁVEL
+  const secMetasResp = h(
+    'section',
+    { className: 'section-card' },
+    h('div', { className: 'section-header' }, h('h2', { className: 'section-title' }, 'METAS POR RESPONSÁVEL')),
+    dataTable({
+      columns: [
+        { key: 'responsavel', label: 'Responsável' },
+        { key: 'valorAlvo', label: 'Valor Alvo (R$)', align: 'num', render: (r) => formatBRL(r.valorAlvo) },
+        { key: 'valorGuardado', label: 'Valor Guardado (R$)', align: 'num', render: (r) => formatBRL(r.valorGuardado) },
+        { key: 'progresso', label: 'Progresso (%)', align: 'num', render: (r) => formatPct(r.progresso, 1) }
+      ],
+      rows: metasData.porResponsavel.rows,
+      totalRow: metasData.porResponsavel.total
+    })
+  );
+
+  const topGrid = h('div', { className: 'two-col-grid' }, secMetas, secMetasResp);
+
+  // Tabela 3 + Gráfico — EVOLUÇÃO PATRIMONIAL HISTÓRICA
+  const lineCanvas = h('canvas', { 'aria-label': 'Evolução do Patrimônio Líquido' });
+
+  const secEvolucao = h(
+    'section',
+    { className: 'section-card' },
+    h(
+      'div',
+      { className: 'section-header' },
+      h(
+        'div',
+        null,
+        h('h2', { className: 'section-title' }, 'EVOLUÇÃO PATRIMONIAL HISTÓRICA'),
+        h('p', { className: 'section-subtitle' }, 'Acompanhamento de patrimônio investido, dívidas e patrimônio líquido')
+      ),
+      h(
+        'div',
+        { className: 'section-actions' },
+        h('span', { className: 'header-kpi-pill' }, `Variação Acumulada: ${formatBRL(evolucao.variacaoAcumulada)}`),
+        mdButton({
+          variant: 'tonal',
+          label: 'Registrar Snapshot do Mês Atual',
+          icon: 'photo_camera',
+          onClick: () => {
+            setState((prev) => registrarSnapshot(prev, today));
+            toast('Snapshot do mês atual registrado.');
+          }
+        }),
+        mdButton({ variant: 'filled', label: 'Novo Registro', icon: 'add', onClick: () => abrirFormPatrimonio() })
+      )
+    ),
+    dataTable({
+      columns: [
+        { key: 'periodo', label: 'Mês/Ano', render: (r) => formatMesAno(r.periodo) },
+        { key: 'investido', label: 'Patrimônio Investido (R$)', align: 'num', render: (r) => formatBRL(r.investido) },
+        { key: 'dividas', label: 'Saldo Devedor Dívidas (R$)', align: 'num', render: (r) => formatBRL(r.dividas) },
+        { key: 'patrimonioLiquido', label: 'Patrimônio Líquido (R$)', align: 'num', render: (r) => moneySpan(r.patrimonioLiquido, { colored: true }) },
+        { key: 'variacaoPct', label: 'Variação Mensal (%)', align: 'num', render: (r) => formatPct(r.variacaoPct, 1) },
+        {
+          key: 'variacaoValor',
+          label: 'Variação (R$)',
+          align: 'num',
+          render: (r) => (r.variacaoValor === null ? '—' : moneySpan(r.variacaoValor, { colored: true }))
+        },
+        { key: 'observacao', label: 'Observações' }
+      ],
+      rows: evolucao.rows,
+      onEdit: (p) => abrirFormPatrimonio(p),
+      onDelete: async (p) => {
+        const ok = await confirmDialog('Excluir Registro', `Deseja excluir o snapshot de "${formatMesAno(p.periodo)}"?`, 'Excluir');
+        if (!ok) return;
+        setState((prev) => ({
+          ...prev,
+          patrimonio: prev.patrimonio.filter((item) => item.id !== p.id)
+        }));
+        toast('Registro excluído.');
+      }
+    }),
+    h(
+      'div',
+      { className: 'chart-card' },
+      h('h3', { className: 'chart-title' }, 'Evolução do Patrimônio Líquido'),
+      h('div', { className: 'chart-box' }, lineCanvas)
+    )
+  );
+
+  container.append(topGrid, secEvolucao);
+
+  renderLineChart(lineCanvas, {
+    labels: evolucao.rows.map((r) => formatMesAno(r.periodo)),
+    label: 'Patrimônio Líquido (R$)',
+    data: evolucao.rows.map((r) => r.patrimonioLiquido)
+  });
+}

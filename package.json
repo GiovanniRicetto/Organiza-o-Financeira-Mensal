@@ -8,21 +8,30 @@
     "node": ">=20"
   },
   "scripts": {
+    "build": "node scripts/build.js",
+    "prestart": "npm run build",
     "start": "node server/dev.js",
+    "prestart:test": "npm run build",
+    "start:test": "node -e \"process.env.APP_MODE='test'; import('./server/dev.js')\"",
     "dev": "node --watch server/dev.js",
-    "test": "node --test --test-reporter=spec",
-    "test:coverage": "node --test --experimental-test-coverage",
-    "vendor": "node scripts/copy-vendor.js",
+    "pretest": "npm run build",
+    "test": "node --test --test-reporter=spec \"tests/**/*.test.js\"",
+    "test:coverage": "node --test --experimental-test-coverage \"tests/**/*.test.js\"",
     "hash": "node scripts/hash-password.js"
   },
   "dependencies": {
+    "@fontsource/roboto": "^5.3.0",
+    "@material/web": "^2.5.0",
+    "@neondatabase/serverless": "^1.2.2",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
-    "helmet": "^8.0.0"
+    "helmet": "^8.0.0",
+    "material-icons": "^1.13.14"
   },
   "devDependencies": {
     "chart.js": "^4.4.7",
+    "esbuild": "^0.28.2",
     "supertest": "^7.0.0"
   }
 }

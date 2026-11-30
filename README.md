@@ -1,0 +1,76 @@
+# Organização Financeira Mensal
+
+Aplicação web/mobile de gestão financeira pessoal e familiar construída em **Node.js + Express** com interface em **Material Design 3** (biblioteca oficial `@material/web` do Google, empacotada com `esbuild`) e gráficos em `Chart.js`, pronta para publicação na **Vercel**.
+
+## Recursos
+
+- **7 módulos integrados:** Resumo Executivo, Entradas e Gastos, Cartão de Crédito, Dívidas Ativas, Investimentos, Planejamento (Provisões e Assinaturas) e Metas e Patrimônio.
+- **Versão Produção vs. Versão Test:** Em produção (`APP_MODE=production`, padrão), o sistema inicia **sem dados pré-carregados** (apenas com os tetos padrão editáveis). Na versão de testes (`APP_MODE=test` / `npm run start:test`), são carregados os dados fictícios de exemplo (`seed.js`).
+- **Dark Mode automático:** O tema **Material Design 3** respeita automaticamente a preferência claro/escuro do dispositivo (`prefers-color-scheme: light | dark`), incluindo paleta dos gráficos.
+- **Persistência local e em nuvem (Vercel Postgres / Neon):** Armazenamento imediato em `localStorage` com sincronização automática em **PostgreSQL** (`GET/PUT /api/state`) quando `POSTGRES_URL` / `DATABASE_URL` estiver configurada na Vercel.
+- **Filtros globais persistentes:** Botão flutuante para escolher Mês Selecionado (`Janeiro` a `Dezembro`), Ano e Visualização (`Todos (Geral)`, `Ana`, `Giovanni`, `Conjunto`).
+- **Autenticação e Segurança:** Login obrigatório com hash `scrypt`, cookie de sessão `HttpOnly` / `SameSite=Strict` assinado via HMAC-SHA256, proteção CSRF por verificação de `Origin`, headers de segurança (`Helmet` com CSP estrita sem `unsafe-inline`) e rate limiting no endpoint de login.
+
+## Pré-requisitos e Instalação
+
+- **Node.js >= 20**
+
+```bash
+npm install
+npm run build
+```
+
+## Scripts Disponíveis
+
+- `npm run build` — Copia as fontes (`Roboto` e `Material Icons Outlined`) e gera os bundles (`client/build/app.prod.js`, `client/build/app.test.js` e `client/assets/build/login.js`) com `esbuild`.
+- `npm start` — Executa o build e inicia a versão de **produção** (sem dados fictícios) na porta `PORT` (padrão `3000`).
+- `npm run start:test` — Executa o build e inicia a versão **test** (`APP_MODE=test`, com os dados fictícios pré-carregados).
+- `npm run dev` — Inicia o servidor em modo `--watch`.
+- `npm test` — Executa o build e roda toda a suíte de testes unitários e de integração (`node --test`).
+- `npm run test:coverage` — Roda os testes com relatório de cobertura.
+- `npm run hash -- <nova_senha>` — Gera um novo hash `scrypt` para configurar `AUTH_PASSWORD_HASH`.
+
+## Variáveis de Ambiente
+
+Veja `.env.example`:
+
+- `APP_MODE` — `production` (padrão: inicia sem dados fictícios) ou `test` (inicia com dados fictícios de exemplo). Em deploys **Preview** da Vercel (`VERCEL_ENV=preview`), o modo `test` é ativado automaticamente, enquanto **Production** usa sempre a versão vazia.
+- `POSTGRES_URL` ou `DATABASE_URL` — String de conexão PostgreSQL (injetada automaticamente ao conectar um banco **Neon / Postgres** na aba **Storage** da Vercel; opcional localmente).
+- `SESSION_SECRET` — **Obrigatória em produção** (mínimo 32 caracteres). Exemplo de geração:
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+  ```
+- `AUTH_USERNAME` — Nome de usuário permitido (padrão: `ZappaRicetto`).
+- `AUTH_PASSWORD_HASH` — Hash `scrypt` gerado com `npm run hash -- <senha>`.
+
+## Publicação na Vercel
+
+1. Instale a CLI da Vercel e faça login:
+   ```bash
+   npm i -g vercel
+   vercel login
+   vercel
+   ```
+2. No painel da Vercel (**Storage** + **Project Settings → Environment Variables**):
+   - Na aba **Storage**, conecte ou crie um banco **Neon / Postgres** (a Vercel injeta `POSTGRES_URL` automaticamente; a tabela `ofm_app_state` de [sql/schema.sql](sql/schema.sql) é criada automaticamente na primeira requisição autenticada, isolando `production` e `test` / `Preview`).
+   - Em **Environment Variables**, configure:
+     - `SESSION_SECRET` (chave aleatória forte com 48+ bytes)
+     - `AUTH_PASSWORD_HASH` *(recomendado substituir a senha inicial de 8 dígitos por uma senha forte)*
+3. Publique em produção:
+   ```bash
+   vercel --prod
+   ```
+
+O arquivo `vercel.json` define `buildCommand: "npm run build"`, `outputDirectory: "public"` e `functions.api/index.js.includeFiles: "client/**"`, garantindo que o bundle protegido em `client/` só seja servido após autenticação via Express.
+
+## Pipeline CI (GitHub Actions) e SonarCloud
+
+O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) executa `npm ci`, `npm run build` e `npm test`:
+- **Gatilhos:** automaticamente em Pull Requests para `main` (`pull_request`) e manualmente em qualquer branch pela aba **Actions** (`workflow_dispatch`).
+- **SonarCloud (Quality Gate):** já preparado e comentado em `.github/workflows/ci.yml`, acompanhado do arquivo `sonar-project.properties`. Para ativar posteriormente, crie o projeto no SonarCloud, adicione `SONAR_TOKEN` nos *Secrets* do repositório, preencha `sonar.projectKey` e `sonar.organization` em `sonar-project.properties` e descomente o job `sonarcloud`.
+
+## Avisos Importantes
+
+- **Dados em nuvem vs. `localStorage`:** Com `POSTGRES_URL` / `DATABASE_URL` configurada na Vercel, seus dados sincronizam automaticamente entre PC e celular. Sem banco configurado (por exemplo localmente), os dados ficam salvos no `localStorage` do navegador — utilize **Exportar JSON** e **Importar JSON** para backups manuais.
+- **Rate limit em ambiente serverless:** O limitador em memória do Express atua por instância serverless. Em produção na Vercel, recomenda-se ativar também uma regra de rate limiting no **Vercel Firewall** para `/api/auth/login`.
+- **Senha inicial:** A senha inicial de 8 dígitos é fraca para exposição pública na internet; gere uma nova senha forte com `npm run hash -- <nova_senha>` e defina `AUTH_PASSWORD_HASH` nas variáveis de ambiente.

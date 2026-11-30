@@ -1,0 +1,77 @@
+name: CI — Build e Testes
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar build (esbuild + fontes)
+        run: npm run build
+
+      - name: Executar testes automatizados
+        run: npm test
+
+  # ============================================================================
+  # Quality Gate SonarCloud (preparado — descomentar quando configurar o projeto)
+  # Passos para ativar:
+  # 1. Crie o projeto no SonarCloud conectado ao repositório no GitHub.
+  # 2. Cadastre o secret SONAR_TOKEN em Settings -> Secrets and variables -> Actions.
+  # 3. Preencha sonar.projectKey e sonar.organization em sonar-project.properties.
+  # 4. Descomente o job abaixo.
+  # ============================================================================
+  # sonarcloud:
+  #   needs: build-and-test
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Checkout completo para análise SonarCloud
+  #       uses: actions/checkout@v4
+  #       with:
+  #         fetch-depth: 0
+  #
+  #     - name: Configurar Node.js 22
+  #       uses: actions/setup-node@v4
+  #       with:
+  #         node-version: '22'
+  #         cache: 'npm'
+  #
+  #     - name: Instalar dependências
+  #       run: npm ci
+  #
+  #     - name: Gerar build
+  #       run: npm run build
+  #
+  #     - name: Gerar relatório de cobertura LCOV
+  #       run: |
+  #         mkdir -p coverage
+  #         node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info "tests/**/*.test.js"
+  #
+  #     - name: SonarCloud Scan & Quality Gate
+  #       uses: SonarSource/sonarqube-scan-action@v5
+  #       env:
+  #         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+  #       with:
+  #         args: >
+  #           -Dsonar.qualitygate.wait=true

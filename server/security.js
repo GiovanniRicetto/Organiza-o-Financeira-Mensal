@@ -13,6 +13,8 @@ export function securityHeaders() {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
+          styleSrcElem: ["'self'"],
+          styleSrcAttr: ["'unsafe-inline'"],
           imgSrc: ["'self'", 'data:'],
           connectSrc: ["'self'"],
           fontSrc: ["'self'"],
@@ -66,17 +68,19 @@ export function createLoginLimiter(customOptions = {}) {
   });
 }
 
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 /**
- * Verifica que requisições POST têm Origin compatível com Host (proteção CSRF).
+ * Verifica que requisições mutáveis têm Origin (ou Referer) compatível com Host (proteção CSRF).
  */
 export function checkOrigin(req, res, next) {
-  if (req.method === 'POST') {
-    const origin = req.get('origin');
+  if (STATE_CHANGING_METHODS.has(req.method)) {
     const host = req.get('host');
-    if (origin && host) {
+    const source = req.get('origin') || req.get('referer');
+    if (source && host) {
       try {
-        const originHost = new URL(origin).host;
-        if (originHost !== host) {
+        const sourceHost = new URL(source).host;
+        if (sourceHost !== host) {
           return res.status(403).json({ error: 'Origem não autorizada.' });
         }
       } catch {

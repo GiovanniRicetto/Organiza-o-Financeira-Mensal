@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#006A5E" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1513" media="(prefers-color-scheme: dark)">
+  <title>Entrar — Organização Financeira Mensal</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body class="login-body">
+  <main class="login-card" aria-labelledby="login-title">
+    <md-elevation></md-elevation>
+    <div class="login-brand">
+      <img src="/icon.svg" alt="" width="44" height="44">
+      <div>
+        <h1 id="login-title">ORGANIZAÇÃO FINANCEIRA MENSAL</h1>
+        <p class="login-subtitle">Acesso restrito ao painel familiar</p>
+      </div>
+    </div>
+
+    <form id="login-form" class="login-form" novalidate>
+      <md-outlined-text-field
+        id="username"
+        name="username"
+        label="Usuário"
+        autocomplete="username"
+        required
+      >
+        <md-icon slot="leading-icon">person</md-icon>
+      </md-outlined-text-field>
+
+      <md-outlined-text-field
+        id="password"
+        name="password"
+        label="Senha"
+        type="password"
+        autocomplete="current-password"
+        required
+      >
+        <md-icon slot="leading-icon">lock</md-icon>
+      </md-outlined-text-field>
+
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+
+      <md-filled-button id="login-submit" type="submit">
+        <md-icon slot="icon">login</md-icon>
+        Entrar no Painel
+      </md-filled-button>
+    </form>
+  </main>
+
+  <script type="module" src="/assets/build/login.js"></script>
+</body>
+</html>
