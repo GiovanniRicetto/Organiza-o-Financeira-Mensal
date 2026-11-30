@@ -121,12 +121,19 @@ export function validateImport(obj) {
     }
   }
 
+  const LEGACY_RECEITA_CAT = {
+    'Salario - PLR': 'Salário - PLR',
+    'VA/VR': 'VA e VR'
+  };
+
   const receitas = validateArray(obj.receitas, 'receitas', errors, (r, ctx, errs) => {
     if (!inEnum(r.responsavel, RESPONSAVEIS)) { errs.push(`${ctx}.responsavel inválido`); return null; }
     if (!isValidISODate(r.data)) { errs.push(`${ctx}.data inválida`); return null; }
     const desc = cleanStr(r.descricao);
     if (!desc) { errs.push(`${ctx}.descricao obrigatória`); return null; }
-    if (!inEnum(r.categoria, CATEGORIAS_RECEITA)) { errs.push(`${ctx}.categoria inválida`); return null; }
+    const rawCat = cleanStr(r.categoria);
+    const categoria = LEGACY_RECEITA_CAT[rawCat] || rawCat;
+    if (!inEnum(categoria, CATEGORIAS_RECEITA)) { errs.push(`${ctx}.categoria inválida`); return null; }
     if (!isNonNegNumber(r.valor)) { errs.push(`${ctx}.valor inválido`); return null; }
     if (!inEnum(r.status, STATUS_RECEITA)) { errs.push(`${ctx}.status inválido`); return null; }
     const parts = parseISODateParts(r.data);
@@ -134,17 +141,26 @@ export function validateImport(obj) {
     const anoRef = r.anoRef !== undefined ? r.anoRef : parts.ano;
     if (!isIntInRange(mesRef, 1, 12)) { errs.push(`${ctx}.mesRef inválido`); return null; }
     if (!isIntInRange(anoRef, 1900, 2100)) { errs.push(`${ctx}.anoRef inválido`); return null; }
-    return {
+    const item = {
       id: cleanStr(r.id) || generateId('rec'),
       responsavel: r.responsavel,
       data: r.data.trim(),
       descricao: desc,
-      categoria: r.categoria,
+      categoria,
       valor: r.valor,
       status: r.status,
       mesRef,
       anoRef
     };
+    if (Array.isArray(r.mesesRecebidos)) {
+      const validMonths = Array.from(
+        new Set(r.mesesRecebidos.filter((ym) => isValidYM(ym)).map((ym) => ym.trim()))
+      ).slice(0, 600);
+      if (validMonths.length > 0) {
+        item.mesesRecebidos = validMonths;
+      }
+    }
+    return item;
   });
 
   const despesas = validateArray(obj.despesas, 'despesas', errors, (d, ctx, errs) => {

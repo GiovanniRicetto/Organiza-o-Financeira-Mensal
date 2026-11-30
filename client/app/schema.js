@@ -35,7 +35,17 @@ export const DEFAULT_TETOS = {
   'Outros': 200
 };
 
-export const CATEGORIAS_RECEITA = ['Salário', 'Renda Extra', 'Investimentos', 'Outros'];
+export const CATEGORIAS_RECEITA = [
+  'Salário',
+  'Salário - PLR',
+  'Salário - 13º 1',
+  'Salário - 13º 2',
+  'Salário - Férias',
+  'VA e VR',
+  'Renda Extra',
+  'Investimentos',
+  'Outros'
+];
 export const STATUS_RECEITA = ['Recebido', 'Pendente'];
 export const FORMAS_PAGAMENTO = ['Boleto', 'Cartão de Crédito', 'Débito', 'PIX'];
 export const STATUS_DESPESA = ['Pago', 'Pendente', 'Atrasado'];

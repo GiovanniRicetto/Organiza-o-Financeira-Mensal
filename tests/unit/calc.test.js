@@ -32,6 +32,7 @@ import {
   provisaoCalc,
   planejamentoOrcamento,
   rateioCasal,
+  receitasNoPeriodo,
   getAvailableYears,
   sortByDateDesc,
   matchBuscaEStatus
@@ -145,15 +146,16 @@ describe('calc.js', () => {
     assertMoney(porResp.rows.find((r) => r.responsavel === 'Conjunto').faturaAtual, 1580.50);
   });
 
-  it('calcula Resumo em Dezembro (Todos) incluindo assinaturas ativas projetadas', () => {
+  it('calcula Resumo em Dezembro (Todos) incluindo assinaturas ativas e salário recorrente', () => {
     const seed = createSeed();
     const filters = { mes: 12, ano: 'todos', visao: 'Todos' };
     const k = kpis(seed, filters);
 
-    assertMoney(k.totalReceitas, 0);
+    // Salário da Ana (6500, cadastrado em mai/2024) permanece ativo até ser removido
+    assertMoney(k.totalReceitas, 6500);
     // 4225.40 + 249.60 (assinaturas ativas projetadas) = 4475.00
     assertMoney(k.totalGastos, 4475.00);
-    assertMoney(k.saldoLiquido, -4475.00);
+    assertMoney(k.saldoLiquido, 2025.00);
     assertMoney(k.faturaCartoes, 535.40);
     assertMoney(k.saldoDevedorDividas, 161979.35);
     assertMoney(k.patrimonioInvestido, 92750.00);
@@ -613,6 +615,48 @@ describe('calc.js', () => {
     assertMoney(rateio.igualitario.giovanni, 1125);
     assertMoney(rateio.proporcional.ana, 1350); // 60% de 2250
     assertMoney(rateio.proporcional.giovanni, 900); // 40% de 2250
+  });
+
+  it('mantém Salário ativo nos meses seguintes até ser removido e distingue categorias avulsas', () => {
+    const state = createEmptyState();
+    state.receitas.push(
+      {
+        id: 'sal-1', responsavel: 'Ana', data: '2026-05-05', descricao: 'Salário Ana',
+        categoria: 'Salário', valor: 7000, status: 'Recebido', mesRef: 5, anoRef: 2026,
+        mesesRecebidos: ['2026-06']
+      },
+      {
+        id: 'plr-1', responsavel: 'Ana', data: '2026-05-15', descricao: 'PLR Anual',
+        categoria: 'Salário - PLR', valor: 5000, status: 'Recebido', mesRef: 5, anoRef: 2026
+      },
+      {
+        id: 'va-1', responsavel: 'Ana', data: '2026-05-01', descricao: 'Vale Alimentação',
+        categoria: 'VA e VR', valor: 900, status: 'Recebido', mesRef: 5, anoRef: 2026
+      }
+    );
+
+    // Antes do início (Abr/2026): zero
+    assert.equal(receitasNoPeriodo(state, { mes: 4, ano: 2026, visao: 'Todos' }).length, 0);
+
+    // No mês de origem (Mai/2026): Salário + PLR + VA e VR = 12900
+    assertMoney(kpis(state, { mes: 5, ano: 2026, visao: 'Todos' }).totalReceitas, 12900);
+
+    // Em Jun/2026: apenas Salário permanece ativo (com status Recebido marcado em mesesRecebidos)
+    const jun = receitasNoPeriodo(state, { mes: 6, ano: 2026, visao: 'Todos' });
+    assert.equal(jun.length, 1);
+    assert.equal(jun[0].origem, 'salario_recorrente');
+    assert.equal(jun[0].status, 'Recebido');
+    assertMoney(kpis(state, { mes: 6, ano: 2026, visao: 'Todos' }).totalReceitas, 7000);
+
+    // Em Jan/2027 (virada de ano): Salário continua ativo como Pendente até ser removido
+    const jan27 = receitasNoPeriodo(state, { mes: 1, ano: 2027, visao: 'Todos' });
+    assert.equal(jan27.length, 1);
+    assert.equal(jan27[0].status, 'Pendente');
+    assertMoney(totaisAba2(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalReceitas, 7000);
+
+    // Ao remover o salário, some de todos os meses seguintes
+    state.receitas = state.receitas.filter((r) => r.id !== 'sal-1');
+    assert.equal(receitasNoPeriodo(state, { mes: 1, ano: 2027, visao: 'Todos' }).length, 0);
   });
 
   it('ordena por data decrescente e filtra por busca textual e status', () => {

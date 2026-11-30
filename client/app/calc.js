@@ -373,6 +373,51 @@ export function matchPeriodo(rec, filters) {
 }
 
 /**
+ * Retorna todas as receitas efetivas no período, mantendo registros de categoria "Salário"
+ * ativos em todos os meses seguintes a partir de (anoRef, mesRef) até serem removidos.
+ */
+export function receitasNoPeriodo(state, filters) {
+  const visao = filters?.visao || 'Todos';
+  const targetMes = Number(filters?.mes) || 1;
+  const hasSpecificAno =
+    filters?.ano !== undefined && filters?.ano !== null && filters?.ano !== 'todos' && filters?.ano !== '';
+  const targetAno = hasSpecificAno ? Number(filters.ano) : null;
+  const rows = [];
+
+  for (const r of state?.receitas || []) {
+    if (!matchVisao(r.responsavel, visao)) continue;
+    if (matchPeriodo(r, filters)) {
+      rows.push(r);
+      continue;
+    }
+    if (r.categoria !== 'Salário') continue;
+
+    const startTotal = r.anoRef * 12 + (r.mesRef - 1);
+    const effectiveAno = targetAno !== null ? targetAno : Math.max(r.anoRef, new Date().getFullYear());
+    const targetTotal = effectiveAno * 12 + (targetMes - 1);
+    if (targetTotal <= startTotal) continue;
+
+    const parts = parseISODateParts(r.data);
+    const targetYM = `${effectiveAno}-${String(targetMes).padStart(2, '0')}`;
+    const isRecebido = Array.isArray(r.mesesRecebidos) && r.mesesRecebidos.includes(targetYM);
+
+    rows.push({
+      ...r,
+      id: `proj-sal-${r.id}-${effectiveAno}-${targetMes}`,
+      origem: 'salario_recorrente',
+      origemId: r.id,
+      data: formatYMDate(effectiveAno, targetMes, parts?.dia || 1),
+      status: isRecebido ? 'Recebido' : 'Pendente',
+      mesRef: targetMes,
+      anoRef: effectiveAno,
+      periodoYM: targetYM
+    });
+  }
+
+  return rows;
+}
+
+/**
  * Retorna true se o lançamento no cartão compõe a fatura atual.
  */
 export function isAtivoFatura(lancamento) {
@@ -1057,9 +1102,7 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
  */
 export function kpis(state, filters, today = new Date()) {
   const visao = filters?.visao || 'Todos';
-  const receitasPeriodo = state.receitas.filter(
-    (r) => matchPeriodo(r, filters) && matchVisao(r.responsavel, visao)
-  );
+  const receitasPeriodo = receitasNoPeriodo(state, filters);
   const totalReceitas = receitasPeriodo.reduce((acc, r) => acc + r.valor, 0);
   const receitasRecebidas = receitasPeriodo
     .filter((r) => r.status === 'Recebido')
@@ -1113,8 +1156,7 @@ export function kpis(state, filters, today = new Date()) {
  */
 export function totaisAba2(state, filters) {
   const visao = filters?.visao || 'Todos';
-  const totalReceitas = state.receitas
-    .filter((r) => matchPeriodo(r, filters) && matchVisao(r.responsavel, visao))
+  const totalReceitas = receitasNoPeriodo(state, filters)
     .reduce((acc, r) => acc + r.valor, 0);
   const despesasManuais = state.despesas
     .filter((d) => matchPeriodo(d, filters) && matchVisao(d.responsavel, visao))

@@ -10,6 +10,7 @@ import {
 import {
   matchPeriodo,
   matchVisao,
+  receitasNoPeriodo,
   totaisAba2,
   projetarDespesasCredito,
   projetarDespesasAssinaturas,
@@ -46,9 +47,14 @@ export function render(container, { state, filters, setState }) {
   const abrirFormReceita = async (existing = null) => {
     const defaultDate = existing?.data || todayISO();
     const parts = parseISODateParts(defaultDate) || { mes: filters.mes, ano: new Date().getFullYear() };
+    const initialCat = existing?.categoria || 'Salário';
 
     const res = await openForm({
       title: existing ? 'Editar Receita' : 'Nova Receita',
+      initialHint:
+        initialCat === 'Salário'
+          ? 'Receitas na categoria "Salário" permanecem ativas automaticamente todos os meses seguintes até serem removidas.'
+          : '',
       values: existing || {
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Ana',
         data: defaultDate,
@@ -57,7 +63,16 @@ export function render(container, { state, filters, setState }) {
         mesRef: parts.mes,
         anoRef: parts.ano
       },
-      onFieldChange: syncMesAnoFromDate,
+      onFieldChange: async (fieldName, val, inputs, setHint) => {
+        await syncMesAnoFromDate(fieldName, val, inputs);
+        if (fieldName === 'categoria' && setHint) {
+          setHint(
+            val === 'Salário'
+              ? 'Receitas na categoria "Salário" permanecem ativas automaticamente todos os meses seguintes até serem removidas.'
+              : ''
+          );
+        }
+      },
       fields: [
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS },
         { name: 'data', label: 'Data', type: 'date' },
@@ -150,13 +165,11 @@ export function render(container, { state, filters, setState }) {
   const tablesWrap = h('div', { className: 'tab-tables-stack' });
 
   const renderTables = () => {
-    const receitasFiltradas = state.receitas
-      .filter(
-        (r) =>
-          matchVisao(r.responsavel, filters.visao) &&
-          (mostrarTodos || matchPeriodo(r, filters)) &&
-          matchBuscaEStatus(r, buscaTexto, statusFiltro)
-      )
+    const receitasBase = mostrarTodos
+      ? state.receitas.filter((r) => matchVisao(r.responsavel, filters.visao))
+      : receitasNoPeriodo(state, filters);
+    const receitasFiltradas = receitasBase
+      .filter((r) => matchBuscaEStatus(r, buscaTexto, statusFiltro))
       .sort(sortByDateDesc);
 
     const despesasManuais = state.despesas.filter(
@@ -200,7 +213,14 @@ export function render(container, { state, filters, setState }) {
         columns: [
           { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel) },
           { key: 'data', label: 'Data', render: (r) => formatDate(r.data) },
-          { key: 'descricao', label: 'Fonte / Descrição' },
+          {
+            key: 'descricao',
+            label: 'Fonte / Descrição',
+            render: (r) =>
+              r.origem === 'salario_recorrente'
+                ? h('span', null, `${r.descricao} `, badge('Ativa'))
+                : r.descricao
+          },
           { key: 'categoria', label: 'Categoria' },
           { key: 'valor', label: 'Valor (R$)', align: 'num', render: (r) => formatBRL(r.valor) },
           { key: 'status', label: 'Status', render: (r) => badge(r.status) },
@@ -213,22 +233,43 @@ export function render(container, { state, filters, setState }) {
             label: 'Marcar como Recebido',
             isVisible: (r) => r.status !== 'Recebido',
             onClick: (r) => {
-              setState((prev) => ({
-                ...prev,
-                receitas: prev.receitas.map((item) => (item.id === r.id ? { ...item, status: 'Recebido' } : item))
-              }));
+              if (r.origem === 'salario_recorrente') {
+                setState((prev) => ({
+                  ...prev,
+                  receitas: prev.receitas.map((item) => {
+                    if (item.id !== r.origemId) return item;
+                    const meses = Array.isArray(item.mesesRecebidos) ? item.mesesRecebidos : [];
+                    if (meses.includes(r.periodoYM)) return item;
+                    return { ...item, mesesRecebidos: [...meses, r.periodoYM] };
+                  })
+                }));
+              } else {
+                setState((prev) => ({
+                  ...prev,
+                  receitas: prev.receitas.map((item) => (item.id === r.id ? { ...item, status: 'Recebido' } : item))
+                }));
+              }
               toast(`"${r.descricao}" marcada como Recebido.`);
             }
           }
         ],
-        onEdit: (r) => abrirFormReceita(r),
+        onEdit: (r) => {
+          const target = r.origem === 'salario_recorrente'
+            ? state.receitas.find((item) => item.id === r.origemId)
+            : r;
+          if (target) abrirFormReceita(target);
+        },
         onDelete: async (r) => {
-          const ok = await confirmDialog('Excluir Receita', `Deseja excluir "${r.descricao}" (${formatBRL(r.valor)})?`, 'Excluir');
+          const targetId = r.origem === 'salario_recorrente' ? r.origemId : r.id;
+          const msg = r.origem === 'salario_recorrente' || r.categoria === 'Salário'
+            ? `Deseja remover o salário recorrente "${r.descricao}" (${formatBRL(r.valor)})? Ele deixará de aparecer em todos os meses.`
+            : `Deseja excluir "${r.descricao}" (${formatBRL(r.valor)})?`;
+          const ok = await confirmDialog('Excluir Receita', msg, 'Excluir');
           if (!ok) return;
           const snapshot = state.receitas;
           setState((prev) => ({
             ...prev,
-            receitas: prev.receitas.filter((item) => item.id !== r.id)
+            receitas: prev.receitas.filter((item) => item.id !== targetId)
           }));
           toastUndo('Receita excluída.', () => setState((prev) => ({ ...prev, receitas: snapshot })), 'Exclusão desfeita.');
         }

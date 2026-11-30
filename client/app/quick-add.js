@@ -147,11 +147,21 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
   if (kind === 'receita') {
     const res = await openForm({
       title: 'Nova Receita Rápida',
+      initialHint: 'Receitas na categoria "Salário" permanecem ativas nos meses seguintes até serem removidas.',
       values: {
         categoria: 'Salário',
         responsavel: filters?.visao && filters.visao !== 'Todos' ? filters.visao : 'Ana',
         data: defaultDate,
         status: 'Recebido'
+      },
+      onFieldChange: (fieldName, val, _inputs, setHint) => {
+        if (fieldName === 'categoria' && setHint) {
+          setHint(
+            val === 'Salário'
+              ? 'Receitas na categoria "Salário" permanecem ativas nos meses seguintes até serem removidas.'
+              : ''
+          );
+        }
       },
       fields: [
         { name: 'descricao', label: 'Fonte / Descrição', type: 'text' },

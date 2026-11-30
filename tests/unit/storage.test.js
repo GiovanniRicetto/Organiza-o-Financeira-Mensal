@@ -138,5 +138,19 @@ describe('storage.js', () => {
     assert.equal(res.state.receitas[0].extra, undefined);
     assert.equal(res.state.receitas[0].descricao.length, 200);
     assert.ok(res.state.receitas[0].id.startsWith('rec-'));
+
+    // Novas categorias de receita (PLR, 13º 1, 13º 2, Férias, VA e VR) e mesesRecebidos
+    const novasCats = createEmptyState();
+    novasCats.receitas.push(
+      { responsavel: 'Ana', data: '2026-03-10', descricao: 'PLR', categoria: 'Salario - PLR', valor: 4000, status: 'Recebido', mesesRecebidos: ['2026-04'] },
+      { responsavel: 'Ana', data: '2026-11-30', descricao: '13o Parcela 1', categoria: 'Salário - 13º 1', valor: 3000, status: 'Recebido' },
+      { responsavel: 'Ana', data: '2026-12-20', descricao: '13o Parcela 2', categoria: 'Salário - 13º 2', valor: 3000, status: 'Pendente' },
+      { responsavel: 'Giovanni', data: '2026-07-01', descricao: 'Férias', categoria: 'Salário - Férias', valor: 4500, status: 'Recebido' },
+      { responsavel: 'Giovanni', data: '2026-05-01', descricao: 'Benefício', categoria: 'VA e VR', valor: 1100, status: 'Recebido' }
+    );
+    const resNovas = validateImport(novasCats);
+    assert.equal(resNovas.ok, true);
+    assert.equal(resNovas.state.receitas[0].categoria, 'Salário - PLR');
+    assert.deepEqual(resNovas.state.receitas[0].mesesRecebidos, ['2026-04']);
   });
 });
