@@ -10,7 +10,7 @@ import {
   validateImport
 } from './storage.js';
 import { destroyCharts } from './charts.js';
-import { h, confirmDialog, toast } from './ui.js';
+import { h, confirmDialog, confirmPhraseDialog, toast } from './ui.js';
 import { openQuickAdd } from './quick-add.js';
 import {
   shouldShowOnboarding,
@@ -63,6 +63,8 @@ export function startApp({
   const tabsEl = document.getElementById('tabs');
   const brandGroup = document.querySelector('.brand-group');
 
+  const btnSettings = document.getElementById('btn-settings');
+  const settingsMenu = document.getElementById('settings-menu');
   const btnExport = document.getElementById('btn-export');
   const btnImport = document.getElementById('btn-import');
   const inputImport = document.getElementById('input-import');
@@ -331,6 +333,37 @@ export function startApp({
     darkMedia.addEventListener('change', renderCurrentTab);
   }
 
+  // Menu da engrenagem no cabeçalho
+  const setSettingsOpen = (open) => {
+    if (!settingsMenu || !btnSettings) return;
+    settingsMenu.hidden = !open;
+    btnSettings.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+
+  if (btnSettings && settingsMenu) {
+    btnSettings.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSettingsOpen(settingsMenu.hidden);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!settingsMenu.hidden && !settingsMenu.contains(e.target) && e.target !== btnSettings) {
+        setSettingsOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !settingsMenu.hidden) {
+        setSettingsOpen(false);
+        btnSettings.focus();
+      }
+    });
+
+    settingsMenu.addEventListener('click', () => {
+      setSettingsOpen(false);
+    });
+  }
+
   btnExport.addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -387,11 +420,13 @@ export function startApp({
       setState(createDefaultState());
       toast('Dados de exemplo restaurados.');
     } else {
-      const ok = await confirmDialog(
-        'Limpar Dados',
-        'Todos os lançamentos salvos atualmente neste navegador serão apagados, mantendo os tetos padrão das categorias. Deseja continuar?',
-        'Limpar Tudo'
-      );
+      const ok = await confirmPhraseDialog({
+        title: 'Limpar Dados',
+        message:
+          'Todos os lançamentos salvos serão apagados, mantendo os tetos padrão das categorias. Para confirmar, digite exatamente: confirmo que desejo limpar',
+        phrase: 'confirmo que desejo limpar',
+        confirmLabel: 'Limpar Tudo'
+      });
       if (!ok) return;
       setState(createDefaultState());
       toast('Dados limpos.');

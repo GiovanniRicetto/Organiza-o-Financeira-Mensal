@@ -23,28 +23,34 @@
         </div>
       </div>
 
-      <div class="header-actions">
-        <md-outlined-button id="btn-export">
-          <md-icon slot="icon">file_download</md-icon>
-          Exportar JSON
-        </md-outlined-button>
-        <md-outlined-button id="btn-import">
-          <md-icon slot="icon">file_upload</md-icon>
-          Importar JSON
-        </md-outlined-button>
+      <div class="header-actions settings-wrapper">
+        <md-icon-button id="btn-settings" aria-label="Configurações e ações" aria-expanded="false" title="Configurações e ações">
+          <md-icon>settings</md-icon>
+        </md-icon-button>
         <input id="input-import" type="file" accept="application/json,.json" hidden>
-        <md-outlined-button id="btn-reset">
-          <md-icon slot="icon">restore</md-icon>
-          Restaurar Exemplo
-        </md-outlined-button>
-        <md-outlined-button id="btn-help">
-          <md-icon slot="icon">help_outline</md-icon>
-          Ajuda
-        </md-outlined-button>
-        <md-outlined-button id="btn-logout">
-          <md-icon slot="icon">logout</md-icon>
-          Sair
-        </md-outlined-button>
+        <div id="settings-menu" class="settings-dropdown" role="menu" aria-label="Menu de ações" hidden>
+          <md-text-button id="btn-export" class="settings-item" role="menuitem">
+            <md-icon slot="icon">file_download</md-icon>
+            Exportar JSON
+          </md-text-button>
+          <md-text-button id="btn-import" class="settings-item" role="menuitem">
+            <md-icon slot="icon">file_upload</md-icon>
+            Importar JSON
+          </md-text-button>
+          <md-text-button id="btn-reset" class="settings-item" role="menuitem">
+            <md-icon slot="icon">restore</md-icon>
+            Restaurar Exemplo
+          </md-text-button>
+          <md-text-button id="btn-help" class="settings-item" role="menuitem">
+            <md-icon slot="icon">help_outline</md-icon>
+            Ajuda
+          </md-text-button>
+          <md-divider></md-divider>
+          <md-text-button id="btn-logout" class="settings-item settings-item-danger" role="menuitem">
+            <md-icon slot="icon">logout</md-icon>
+            Sair
+          </md-text-button>
+        </div>
       </div>
     </div>
 

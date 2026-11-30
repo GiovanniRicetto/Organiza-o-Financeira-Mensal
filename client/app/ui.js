@@ -541,6 +541,90 @@ export function confirmDialog(title, message, confirmLabel = 'Confirmar') {
 }
 
 /**
+ * Abre um diálogo de confirmação modal MD3 exigindo digitação exata de uma frase.
+ */
+export function confirmPhraseDialog({ title, message, phrase, confirmLabel = 'Confirmar' }) {
+  return new Promise((resolve) => {
+    const openerEl = document.activeElement;
+    const dialog = h('md-dialog', { className: 'md-form-dialog' });
+    const expected = String(phrase || '').trim().toLowerCase();
+    let settled = false;
+    let confirmed = false;
+
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    const inputEl = h('md-outlined-text-field', {
+      label: `Digite "${phrase}"`,
+      placeholder: phrase,
+      autocomplete: 'off',
+      required: true
+    });
+
+    const handleSubmit = () => {
+      if (!matches()) return;
+      confirmed = true;
+      finish(true);
+      dialog.close();
+    };
+
+    const confirmBtn = mdButton({
+      variant: 'filled',
+      label: confirmLabel,
+      onClick: handleSubmit
+    });
+    confirmBtn.disabled = true;
+
+    const matches = () => String(inputEl.value || '').trim().toLowerCase() === expected;
+
+    inputEl.addEventListener('input', () => {
+      confirmBtn.disabled = !matches();
+    });
+
+    const form = h(
+      'form',
+      {
+        slot: 'content',
+        className: 'md-form-fields',
+        onSubmit: (e) => {
+          e.preventDefault();
+          handleSubmit();
+        }
+      },
+      h('p', null, message),
+      h('p', null, 'Para confirmar, digite: ', h('strong', null, phrase)),
+      inputEl
+    );
+
+    const actions = h(
+      'div',
+      { slot: 'actions' },
+      mdButton({
+        variant: 'text',
+        label: 'Cancelar',
+        onClick: () => dialog.close()
+      }),
+      confirmBtn
+    );
+
+    dialog.append(h('div', { slot: 'headline' }, title), form, actions);
+
+    dialog.addEventListener('closed', () => {
+      finish(confirmed);
+      dialog.remove();
+      openerEl?.focus?.();
+    });
+
+    document.body.appendChild(dialog);
+    dialog.show();
+    requestAnimationFrame(() => inputEl.focus?.());
+  });
+}
+
+/**
  * Exibe uma notificação estilo Snackbar MD3 com suporte opcional a botão de ação (ex.: Desfazer).
  */
 export function toast(message, typeOrOptions = 'info') {

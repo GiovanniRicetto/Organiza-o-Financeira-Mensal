@@ -244,6 +244,46 @@ body {
   gap: 0.5rem;
 }
 
+.settings-wrapper {
+  position: relative;
+}
+
+.settings-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 35;
+  min-width: 220px;
+  padding: 0.45rem;
+  border-radius: 12px;
+  background: var(--md-sys-color-surface-container-highest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.settings-dropdown[hidden] {
+  display: none;
+}
+
+.settings-dropdown md-divider {
+  margin: 0.25rem 0;
+}
+
+.settings-item {
+  width: 100%;
+  justify-content: flex-start;
+  --md-text-button-label-text-color: var(--md-sys-color-on-surface);
+  --md-text-button-icon-color: var(--md-sys-color-on-surface-variant);
+}
+
+.settings-item-danger {
+  --md-text-button-label-text-color: var(--md-sys-color-error);
+  --md-text-button-icon-color: var(--md-sys-color-error);
+}
+
 .filters-bar {
   max-width: 1400px;
   margin: 0 auto;
