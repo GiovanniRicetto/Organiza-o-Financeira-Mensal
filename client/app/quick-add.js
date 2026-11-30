@@ -235,6 +235,7 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
     const res = await openForm({
       title: 'Nova Dívida Rápida',
       values: {
+        dataInicio: defaultDate,
         taxaJuros: 0,
         parcelasTotais: 12,
         parcelasPagas: 0,
@@ -247,6 +248,7 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
       fields: [
         { name: 'credor', label: 'Credor / Instituição', type: 'text' },
         { name: 'tipo', label: 'Tipo de Dívida', type: 'text' },
+        { name: 'dataInicio', label: 'Data Início / 1ª Parcela', type: 'date' },
         { name: 'valorOriginal', label: 'Valor Original (R$)', type: 'money', min: 0 },
         { name: 'taxaJuros', label: 'Taxa Juros (% a.m.)', type: 'percent', min: 0, max: 100 },
         { name: 'valorParcela', label: 'Valor Parcela (R$)', type: 'money', min: 0 },

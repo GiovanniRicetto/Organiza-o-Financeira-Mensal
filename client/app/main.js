@@ -10,6 +10,7 @@ import {
   validateImport
 } from './storage.js';
 import { destroyCharts } from './charts.js';
+import { getAvailableYears } from './calc.js';
 import { h, confirmDialog, confirmPhraseDialog, toast } from './ui.js';
 import { openQuickAdd } from './quick-add.js';
 import {
@@ -225,10 +226,7 @@ export function startApp({
   }
 
   async function populateAnoSelect() {
-    const years = new Set([new Date().getFullYear()]);
-    for (const r of state.receitas) years.add(r.anoRef);
-    for (const d of state.despesas) years.add(d.anoRef);
-    const sorted = Array.from(years).filter(Number.isFinite).sort((a, b) => b - a);
+    const sorted = getAvailableYears(state);
     const yearsKey = sorted.join(',');
 
     if (yearsKey !== lastYearsKey) {

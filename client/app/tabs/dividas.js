@@ -1,4 +1,4 @@
-import { formatBRL, formatPct } from '../format.js';
+import { formatBRL, formatPct, todayISO } from '../format.js';
 import { RESPONSAVEIS, STATUS_DIVIDA } from '../schema.js';
 import { resumoDividas, dividasPorResponsavel } from '../calc.js';
 import { generateId } from '../storage.js';
@@ -12,6 +12,7 @@ export function render(container, { state, filters, setState }) {
     const res = await openForm({
       title: existing ? 'Editar Dívida' : 'Nova Dívida',
       values: existing || {
+        dataInicio: todayISO(),
         taxaJuros: 0,
         parcelasPagas: 0,
         parcelasTotais: 12,
@@ -25,6 +26,7 @@ export function render(container, { state, filters, setState }) {
       fields: [
         { name: 'credor', label: 'Credor / Instituição', type: 'text' },
         { name: 'tipo', label: 'Tipo de Dívida', type: 'text' },
+        { name: 'dataInicio', label: 'Data Início / 1ª Parcela', type: 'date' },
         { name: 'valorOriginal', label: 'Valor Original (R$)', type: 'money', min: 0 },
         { name: 'taxaJuros', label: 'Taxa Juros (% a.m.)', type: 'percent', min: 0, max: 100 },
         { name: 'valorParcela', label: 'Valor Parcela (R$)', type: 'money', min: 0 },

@@ -1,4 +1,183 @@
 import { RESPONSAVEIS, CATEGORIAS, CATEGORIAS_COMUNS, DEFAULT_TETOS } from './schema.js';
+import { parseISODateParts } from './format.js';
+
+/**
+ * Soma N meses a um par (ano, mes 1..12) sem risco de fuso horário.
+ */
+export function addMonthsYM(ano, mes, offset) {
+  const total = ano * 12 + (mes - 1) + offset;
+  return {
+    ano: Math.floor(total / 12),
+    mes: (total % 12) + 1
+  };
+}
+
+function formatYMDate(ano, mes, dia = 1) {
+  const safeDay = Math.min(28, Math.max(1, Number(dia) || 1));
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+/**
+ * Retorna a parcela de um lançamento de cartão ativa no filtro (mes, ano), ou null.
+ */
+export function lancamentoNoPeriodo(l, filters) {
+  if (!isAtivoFatura(l) || !filters) return null;
+  const parts = parseISODateParts(l.data);
+  if (!parts) return null;
+
+  const total = l.status === 'À Vista' ? 1 : Math.max(1, Number(l.totalParcelas) || 1);
+  const targetMes = Number(filters.mes);
+  const hasSpecificAno =
+    filters.ano !== undefined && filters.ano !== null && filters.ano !== 'todos' && filters.ano !== '';
+  const targetAno = hasSpecificAno ? Number(filters.ano) : null;
+
+  for (let p = 1; p <= total; p += 1) {
+    const ym = addMonthsYM(parts.ano, parts.mes, p - 1);
+    if (ym.mes === targetMes && (targetAno === null || ym.ano === targetAno)) {
+      return {
+        parcela: p,
+        totalParcelas: total,
+        mesRef: ym.mes,
+        anoRef: ym.ano,
+        data: formatYMDate(ym.ano, ym.mes, parts.dia)
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Retorna a parcela de uma dívida ativa no filtro (mes, ano), ou null.
+ * Dívidas sem dataInicio permanecem ativas em qualquer período enquanto não quitadas.
+ */
+export function dividaNoPeriodo(d, filters) {
+  const calc = dividaCalc(d);
+  if (calc.status === 'Quitada' || calc.parcelasRestantes <= 0) return null;
+
+  const targetMes = Number(filters?.mes) || 1;
+  const hasSpecificAno =
+    filters?.ano !== undefined && filters?.ano !== null && filters?.ano !== 'todos' && filters?.ano !== '';
+  const targetAno = hasSpecificAno ? Number(filters.ano) : new Date().getFullYear();
+
+  const parts = parseISODateParts(d.dataInicio);
+  if (!parts) {
+    return {
+      parcela: Math.min(d.parcelasTotais, d.parcelasPagas + 1),
+      totalParcelas: d.parcelasTotais,
+      mesRef: targetMes,
+      anoRef: targetAno,
+      data: formatYMDate(targetAno, targetMes, 1),
+      paga: false
+    };
+  }
+
+  for (let p = 1; p <= d.parcelasTotais; p += 1) {
+    const ym = addMonthsYM(parts.ano, parts.mes, p - 1);
+    if (ym.mes === targetMes && (!hasSpecificAno || ym.ano === targetAno)) {
+      return {
+        parcela: p,
+        totalParcelas: d.parcelasTotais,
+        mesRef: ym.mes,
+        anoRef: ym.ano,
+        data: formatYMDate(ym.ano, ym.mes, parts.dia),
+        paga: p <= d.parcelasPagas
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Projeta despesas mensais derivadas de operações de crédito (cartão e dívidas) para o período.
+ */
+export function projetarDespesasCredito(state, filters) {
+  const visao = filters?.visao || 'Todos';
+  const rows = [];
+
+  for (const l of state.lancamentos || []) {
+    if (!matchVisao(l.responsavel, visao)) continue;
+    const hit = lancamentoNoPeriodo(l, filters);
+    if (!hit) continue;
+    const status = hit.parcela < l.parcelaAtual ? 'Pago' : 'Pendente';
+    rows.push({
+      id: `proj-lanc-${l.id}-${hit.anoRef}-${hit.mesRef}`,
+      origem: 'cartao',
+      origemId: l.id,
+      responsavel: l.responsavel,
+      data: hit.data,
+      descricao: hit.totalParcelas > 1
+        ? `${l.descricao} (${hit.parcela}/${hit.totalParcelas})`
+        : `${l.descricao} (À Vista)`,
+      categoria: l.categoria,
+      formaPagamento: 'Cartão de Crédito',
+      valor: l.valorParcela,
+      status,
+      mesRef: hit.mesRef,
+      anoRef: hit.anoRef
+    });
+  }
+
+  for (const d of state.dividas || []) {
+    if (!matchVisao(d.responsavel, visao)) continue;
+    const hit = dividaNoPeriodo(d, filters);
+    if (!hit) continue;
+    const status = hit.paga ? 'Pago' : (d.status === 'Atrasada' ? 'Atrasado' : 'Pendente');
+    rows.push({
+      id: `proj-div-${d.id}-${hit.anoRef}-${hit.mesRef}`,
+      origem: 'divida',
+      origemId: d.id,
+      responsavel: d.responsavel,
+      data: hit.data,
+      descricao: `${d.credor} — ${d.tipo} (${hit.parcela}/${hit.totalParcelas})`,
+      categoria: 'Dívidas / Financiamentos',
+      formaPagamento: 'Empréstimo / Financiamento',
+      valor: d.valorParcela,
+      status,
+      mesRef: hit.mesRef,
+      anoRef: hit.anoRef
+    });
+  }
+
+  return rows;
+}
+
+/**
+ * Retorna os anos disponíveis para filtro, incluindo overflow futuro de parcelas e dívidas.
+ */
+export function getAvailableYears(state, today = new Date()) {
+  const baseYear = today.getFullYear();
+  const years = new Set([baseYear]);
+
+  for (const r of state?.receitas || []) {
+    if (Number.isFinite(r.anoRef)) years.add(r.anoRef);
+  }
+  for (const d of state?.despesas || []) {
+    if (Number.isFinite(d.anoRef)) years.add(d.anoRef);
+  }
+  for (const l of state?.lancamentos || []) {
+    if (!isAtivoFatura(l)) continue;
+    const parts = parseISODateParts(l.data);
+    if (!parts) continue;
+    const total = l.status === 'À Vista' ? 1 : Math.max(1, Number(l.totalParcelas) || 1);
+    const end = addMonthsYM(parts.ano, parts.mes, total - 1);
+    for (let y = parts.ano; y <= end.ano; y += 1) {
+      years.add(y);
+    }
+  }
+  for (const d of state?.dividas || []) {
+    if (d.status === 'Quitada') continue;
+    const parts = parseISODateParts(d.dataInicio);
+    if (!parts) continue;
+    const total = Math.max(1, Number(d.parcelasTotais) || 1);
+    const end = addMonthsYM(parts.ano, parts.mes, total - 1);
+    const maxYear = Math.min(end.ano, baseYear + 5);
+    for (let y = parts.ano; y <= maxYear; y += 1) {
+      years.add(y);
+    }
+  }
+
+  return Array.from(years).filter(Number.isFinite).sort((a, b) => b - a);
+}
 
 /**
  * Verifica se um responsável atende ao filtro de visualização atual.
@@ -52,8 +231,16 @@ export function lancamentoCalc(l) {
 /**
  * Calcula o resumo de limites e faturas por cartão (filtrado pelo responsável do cartão).
  */
-export function resumoCartoes(state, visao = 'Todos') {
-  const lancs = state.lancamentos.map(lancamentoCalc);
+export function resumoCartoes(state, visao = 'Todos', filters = null) {
+  const lancs = state.lancamentos.map((l) => {
+    const calc = lancamentoCalc(l);
+    if (!filters) return calc;
+    const hit = lancamentoNoPeriodo(l, filters);
+    return {
+      ...calc,
+      valorNaFatura: hit ? l.valorParcela : 0
+    };
+  });
   const cartoesFiltrados = state.cartoes.filter((c) => matchVisao(c.responsavel, visao));
 
   const rows = cartoesFiltrados.map((cartao) => {
@@ -505,13 +692,11 @@ export function gastosPorCategoria(state, filters) {
     (d) => matchPeriodo(d, filters) && matchVisao(d.responsavel, visao) && d.formaPagamento !== 'Cartão de Crédito'
   );
   const lancamentosAtivos = state.lancamentos
-    .filter((l) => isAtivoFatura(l) && matchVisao(l.responsavel, visao))
-    .map(lancamentoCalc);
+    .filter((l) => matchVisao(l.responsavel, visao) && Boolean(lancamentoNoPeriodo(l, filters)))
+    .map((l) => ({ ...l, valorNaFatura: l.valorParcela }));
 
   const dividasAtivas = state.dividas
-    .filter((d) => matchVisao(d.responsavel, visao))
-    .map(dividaCalc)
-    .filter((d) => d.status !== 'Quitada' && d.parcelasRestantes > 0);
+    .filter((d) => matchVisao(d.responsavel, visao) && Boolean(dividaNoPeriodo(d, filters)));
 
   const provisoesAtivas = state.provisoes.filter(
     (p) => matchVisao(p.responsavel, visao) && p.status === 'Guardando'
@@ -584,7 +769,7 @@ export function kpis(state, filters) {
   const catResumo = gastosPorCategoria(state, filters);
   const totalGastos = catResumo.total.totalGasto;
   const saldoLiquido = totalReceitas - totalGastos;
-  const faturaCartoes = resumoCartoes(state, visao).total.faturaAtual;
+  const faturaCartoes = resumoCartoes(state, visao, filters).total.faturaAtual;
   const saldoDevedorDividas = resumoDividas(state, visao).total.saldoDevedor;
   const patrimonioInvestido = investimentosCalc(state, visao).total.saldoAtual;
 
@@ -599,17 +784,19 @@ export function kpis(state, filters) {
 }
 
 /**
- * Totalizadores brutos da Aba 2 (Entradas e Gastos), incluindo todas as formas de pagamento.
+ * Totalizadores brutos da Aba 2 (Entradas e Gastos), incluindo despesas manuais e parcelas de crédito do período.
  */
 export function totaisAba2(state, filters) {
   const visao = filters?.visao || 'Todos';
   const totalReceitas = state.receitas
     .filter((r) => matchPeriodo(r, filters) && matchVisao(r.responsavel, visao))
     .reduce((acc, r) => acc + r.valor, 0);
-  const totalDespesas = state.despesas
+  const despesasManuais = state.despesas
     .filter((d) => matchPeriodo(d, filters) && matchVisao(d.responsavel, visao))
     .reduce((acc, d) => acc + d.valor, 0);
-  return { totalReceitas, totalDespesas };
+  const despesasCredito = projetarDespesasCredito(state, filters)
+    .reduce((acc, d) => acc + d.valor, 0);
+  return { totalReceitas, totalDespesas: despesasManuais + despesasCredito };
 }
 
 /**
@@ -713,4 +900,27 @@ export function registrarSnapshot(state, today = new Date()) {
       }
     ]
   };
+}
+
+/**
+ * Ordena registros por data ISO decrescente (mais recentes primeiro).
+ */
+export function sortByDateDesc(a, b) {
+  return String(b?.data || '').localeCompare(String(a?.data || ''));
+}
+
+/**
+ * Filtra lançamento por texto (descrição ou categoria) e status.
+ */
+export function matchBuscaEStatus(item, texto, status) {
+  if (status && status !== 'Todos' && item.status !== status) {
+    return false;
+  }
+  if (texto) {
+    const q = String(texto).toLowerCase();
+    const desc = String(item.descricao || '').toLowerCase();
+    const cat = String(item.categoria || '').toLowerCase();
+    return desc.includes(q) || cat.includes(q);
+  }
+  return true;
 }

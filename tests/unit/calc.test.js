@@ -22,7 +22,11 @@ import {
   evolucaoPatrimonial,
   progressLevel,
   avancarMesParcelas,
-  registrarSnapshot
+  registrarSnapshot,
+  projetarDespesasCredito,
+  getAvailableYears,
+  sortByDateDesc,
+  matchBuscaEStatus
 } from '../../client/app/calc.js';
 
 function assertMoney(actual, expected, msg = '') {
@@ -123,20 +127,19 @@ describe('calc.js', () => {
     const k = kpis(seed, filters);
 
     assertMoney(k.totalReceitas, 0);
-    assertMoney(k.totalGastos, 6310.30);
-    assertMoney(k.saldoLiquido, -6310.30);
-    assertMoney(k.faturaCartoes, 2620.30);
+    assertMoney(k.totalGastos, 4225.40);
+    assertMoney(k.saldoLiquido, -4225.40);
+    assertMoney(k.faturaCartoes, 535.40);
     assertMoney(k.saldoDevedorDividas, 161979.35);
     assertMoney(k.patrimonioInvestido, 92750.00);
 
     const cat = gastosPorCategoria(seed, filters);
     const byCat = Object.fromEntries(cat.rows.map((r) => [r.categoria, r]));
     assertMoney(byCat['Moradia'].totalGasto, 245.50);
-    assertMoney(byCat['Alimentação'].totalGasto, 950.00);
-    assertMoney(byCat['Transporte'].totalGasto, 150.00);
-    assertMoney(byCat['Saúde & Cuidados'].totalGasto, 145.00);
-    assertMoney(byCat['Lazer & Estilo de Vida'].totalGasto, 839.90);
-    assert.ok(Math.abs(byCat['Lazer & Estilo de Vida'].pctTeto - 0.9332) < 0.001);
+    assertMoney(byCat['Alimentação'].totalGasto, 0);
+    assertMoney(byCat['Transporte'].totalGasto, 0);
+    assertMoney(byCat['Saúde & Cuidados'].totalGasto, 0);
+    assertMoney(byCat['Lazer & Estilo de Vida'].totalGasto, 0);
     assertMoney(byCat['Educação'].totalGasto, 0);
     assertMoney(byCat['Eletrônicos'].totalGasto, 289.90);
     assertMoney(byCat['Dívidas / Financiamentos'].totalGasto, 3140.00);
@@ -166,7 +169,7 @@ describe('calc.js', () => {
 
       const aba2 = totaisAba2(seed, filters);
       assertMoney(aba2.totalReceitas, 8130.00);
-      assertMoney(aba2.totalDespesas, 5115.00);
+      assertMoney(aba2.totalDespesas, 10875.30);
     }
 
     const k2023 = kpis(seed, { mes: 5, ano: 2023, visao: 'Todos' });
@@ -178,9 +181,9 @@ describe('calc.js', () => {
     const comp = comparativoPorPessoa(seed, { mes: 12, ano: 'todos', visao: 'Todos' });
     const byResp = Object.fromEntries(comp.rows.map((r) => [r.responsavel, r]));
 
-    assertMoney(byResp.Ana.despesas, 1234.90);
-    assertMoney(byResp.Giovanni.despesas, 1844.90);
-    assertMoney(byResp.Conjunto.despesas, 3230.50);
+    assertMoney(byResp.Ana.despesas, 1089.90);
+    assertMoney(byResp.Giovanni.despesas, 1240.00);
+    assertMoney(byResp.Conjunto.despesas, 1895.50);
 
     assertMoney(byResp.Ana.investimentos, 26070.00);
     assertMoney(byResp.Giovanni.investimentos, 25080.00);
@@ -376,5 +379,73 @@ describe('calc.js', () => {
     assert.equal(kEmpty.saldoDevedorDividas, 0);
     assert.equal(kEmpty.patrimonioInvestido, 0);
     assert.equal(evolucaoPatrimonial(empty.patrimonio).variacaoAcumulada, 0);
+  });
+
+  it('projeta parcelas de cartão e empréstimos nos meses seguintes e gera overflow de anos', () => {
+    const state = createEmptyState();
+    state.cartoes.push({
+      id: 'c1', nome: 'Nubank', limite: 5000, diaFechamento: 5, diaVencimento: 12, responsavel: 'Conjunto'
+    });
+    // Compra parcelada em 4x a partir de Nov/2026 -> Nov/2026, Dez/2026, Jan/2027, Fev/2027
+    state.lancamentos.push({
+      id: 'l1', data: '2026-11-15', descricao: 'TV 4K', cartaoId: 'c1',
+      categoria: 'Eletrônicos', parcelaAtual: 1, totalParcelas: 4, valorParcela: 500,
+      status: 'Ativa', responsavel: 'Conjunto'
+    });
+    // Empréstimo em 15x a partir de Nov/2026 -> vai até Jan/2028
+    state.dividas.push({
+      id: 'd1', credor: 'Banco X', tipo: 'Empréstimo Pessoal', dataInicio: '2026-11-10',
+      valorOriginal: 4500, taxaJuros: 0.01, valorParcela: 300,
+      parcelasTotais: 15, parcelasPagas: 0, status: 'Em dia', responsavel: 'Giovanni'
+    });
+
+    // Antes da compra (Out/2026): zero
+    assert.equal(projetarDespesasCredito(state, { mes: 10, ano: 2026, visao: 'Todos' }).length, 0);
+    assertMoney(kpis(state, { mes: 10, ano: 2026, visao: 'Todos' }).totalGastos, 0);
+
+    // Mês da compra (Nov/2026): parcela 1/4 (500) + parcela 1/15 (300) = 800
+    const nov = projetarDespesasCredito(state, { mes: 11, ano: 2026, visao: 'Todos' });
+    assert.equal(nov.length, 2);
+    assert.ok(nov.some((r) => r.descricao.includes('1/4') && r.valor === 500));
+    assert.ok(nov.some((r) => r.descricao.includes('1/15') && r.valor === 300));
+    assertMoney(kpis(state, { mes: 11, ano: 2026, visao: 'Todos' }).totalGastos, 800);
+    assertMoney(totaisAba2(state, { mes: 11, ano: 2026, visao: 'Todos' }).totalDespesas, 800);
+
+    // Virada de ano (Jan/2027): parcela 3/4 (500) + parcela 3/15 (300) = 800
+    const jan27 = projetarDespesasCredito(state, { mes: 1, ano: 2027, visao: 'Todos' });
+    assert.ok(jan27.some((r) => r.descricao.includes('3/4')));
+    assert.ok(jan27.some((r) => r.descricao.includes('3/15')));
+    assertMoney(kpis(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalGastos, 800);
+
+    // Após quitação do cartão (Mar/2027): apenas empréstimo (parcela 5/15 = 300)
+    assertMoney(kpis(state, { mes: 3, ano: 2027, visao: 'Todos' }).totalGastos, 300);
+
+    // Overflow de anos inclui 2026, 2027 e 2028
+    const anos = getAvailableYears(state, new Date(2026, 10, 30));
+    assert.deepEqual(anos, [2028, 2027, 2026]);
+  });
+
+  it('ordena por data decrescente e filtra por busca textual e status', () => {
+    const items = [
+      { id: '1', data: '2026-10-01', descricao: 'Mercado Central', categoria: 'Alimentação', status: 'Pago' },
+      { id: '2', data: '2026-11-15', descricao: 'Conta de Luz', categoria: 'Moradia', status: 'Pendente' },
+      { id: '3', data: '2026-11-02', descricao: 'Internet Fibra', categoria: 'Moradia', status: 'Pago' }
+    ];
+
+    const sorted = [...items].sort(sortByDateDesc);
+    assert.deepEqual(sorted.map((i) => i.id), ['2', '3', '1']);
+
+    assert.equal(
+      items.filter((i) => matchBuscaEStatus(i, 'moradia', 'Todos')).length,
+      2
+    );
+    assert.equal(
+      items.filter((i) => matchBuscaEStatus(i, 'luz', 'Pendente')).length,
+      1
+    );
+    assert.equal(
+      items.filter((i) => matchBuscaEStatus(i, 'luz', 'Pago')).length,
+      0
+    );
   });
 });

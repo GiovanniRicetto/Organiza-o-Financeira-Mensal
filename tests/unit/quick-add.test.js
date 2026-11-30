@@ -25,6 +25,17 @@ describe('quick-add.js', () => {
     assert.equal(item.status, 'Pago');
     assert.equal(item.valor, 25.5);
 
+    const pendente = buildQuickDespesa({
+      descricao: 'Boleto',
+      valor: 120,
+      categoria: 'Moradia',
+      formaPagamento: 'Boleto',
+      responsavel: 'Conjunto',
+      data: '2026-12-10',
+      status: 'Pendente'
+    });
+    assert.equal(pendente.status, 'Pendente');
+
     const fallback = buildQuickDespesa({
       descricao: 'Fallback',
       valor: 10,

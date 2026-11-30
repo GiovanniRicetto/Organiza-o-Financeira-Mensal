@@ -5,7 +5,8 @@ import {
   lancamentoCalc,
   faturaPorResponsavel,
   matchVisao,
-  avancarMesParcelas
+  avancarMesParcelas,
+  sortByDateDesc
 } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, moneySpan } from '../ui.js';
@@ -21,7 +22,7 @@ export function render(container, { state, filters, setState }) {
   const lancamentosFiltrados = state.lancamentos
     .filter((l) => matchVisao(l.responsavel, filters.visao))
     .map(lancamentoCalc)
-    .sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+    .sort(sortByDateDesc);
 
   const totalValorCompra = lancamentosFiltrados.reduce((acc, l) => acc + l.valorTotal, 0);
   const totalNaFatura = lancamentosFiltrados.reduce((acc, l) => acc + l.valorNaFatura, 0);

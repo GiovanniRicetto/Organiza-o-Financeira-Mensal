@@ -69,6 +69,8 @@ describe('storage.js', () => {
 
   it('loadFilters e saveFilters persistem filtros em chaves separadas e tratam valores inválidos', () => {
     const storage = createMemoryStorage();
+    assert.ok(DEFAULT_FILTERS.mes >= 1 && DEFAULT_FILTERS.mes <= 12);
+    assert.equal(DEFAULT_FILTERS.mes, new Date().getMonth() + 1);
     assert.deepEqual(loadFilters(storage), DEFAULT_FILTERS);
 
     saveFilters({ mes: 5, ano: 2024, visao: 'Ana' }, storage, 'ofm:test:filters');

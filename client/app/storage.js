@@ -230,7 +230,11 @@ export function validateImport(obj) {
     if (!isIntInRange(d.parcelasPagas, 0, d.parcelasTotais)) { errs.push(`${ctx}.parcelasPagas inválido`); return null; }
     if (!inEnum(d.status, STATUS_DIVIDA)) { errs.push(`${ctx}.status inválido`); return null; }
     if (!inEnum(d.responsavel, RESPONSAVEIS)) { errs.push(`${ctx}.responsavel inválido`); return null; }
-    return {
+    if (d.dataInicio !== undefined && d.dataInicio !== '' && !isValidISODate(d.dataInicio)) {
+      errs.push(`${ctx}.dataInicio inválida`);
+      return null;
+    }
+    const item = {
       id: cleanStr(d.id) || generateId('div'),
       credor,
       tipo,
@@ -242,6 +246,10 @@ export function validateImport(obj) {
       status: d.status,
       responsavel: d.responsavel
     };
+    if (isValidISODate(d.dataInicio)) {
+      item.dataInicio = d.dataInicio.trim();
+    }
+    return item;
   });
 
   const investimentos = validateArray(obj.investimentos, 'investimentos', errors, (inv, ctx, errs) => {

@@ -7,30 +7,20 @@ import {
   FORMAS_PAGAMENTO,
   STATUS_DESPESA
 } from '../schema.js';
-import { matchPeriodo, matchVisao, totaisAba2 } from '../calc.js';
+import {
+  matchPeriodo,
+  matchVisao,
+  totaisAba2,
+  projetarDespesasCredito,
+  sortByDateDesc,
+  matchBuscaEStatus
+} from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
 
 let mostrarTodos = false;
 let buscaTexto = '';
 let statusFiltro = 'Todos';
-
-function sortByDateDesc(a, b) {
-  return String(b.data || '').localeCompare(String(a.data || ''));
-}
-
-function matchBuscaEStatus(item, texto, status) {
-  if (status && status !== 'Todos' && item.status !== status) {
-    return false;
-  }
-  if (texto) {
-    const q = texto.toLowerCase();
-    const desc = String(item.descricao || '').toLowerCase();
-    const cat = String(item.categoria || '').toLowerCase();
-    return desc.includes(q) || cat.includes(q);
-  }
-  return true;
-}
 
 export function render(container, { state, filters, setState, rerender }) {
   const mesLabel = monthName(filters.mes).toUpperCase();
@@ -45,14 +35,16 @@ export function render(container, { state, filters, setState, rerender }) {
     )
     .sort(sortByDateDesc);
 
-  const despesasFiltradas = state.despesas
-    .filter(
-      (d) =>
-        matchVisao(d.responsavel, filters.visao) &&
-        (mostrarTodos || matchPeriodo(d, filters)) &&
-        matchBuscaEStatus(d, buscaTexto, statusFiltro)
-    )
-    .sort(sortByDateDesc);
+  const despesasManuais = state.despesas.filter(
+    (d) =>
+      matchVisao(d.responsavel, filters.visao) &&
+      (mostrarTodos || matchPeriodo(d, filters)) &&
+      matchBuscaEStatus(d, buscaTexto, statusFiltro)
+  );
+  const despesasCredito = projetarDespesasCredito(state, filters).filter((d) =>
+    matchBuscaEStatus(d, buscaTexto, statusFiltro)
+  );
+  const despesasFiltradas = [...despesasManuais, ...despesasCredito].sort(sortByDateDesc);
 
   const syncMesAnoFromDate = async (fieldName, val, inputs) => {
     if (fieldName !== 'data') return;
@@ -319,7 +311,7 @@ export function render(container, { state, filters, setState, rerender }) {
         {
           icon: 'check_circle',
           label: 'Marcar como Pago',
-          isVisible: (d) => d.status !== 'Pago',
+          isVisible: (d) => !d.origem && d.status !== 'Pago',
           onClick: (d) => {
             setState((prev) => ({
               ...prev,
@@ -329,8 +321,28 @@ export function render(container, { state, filters, setState, rerender }) {
           }
         }
       ],
-      onEdit: (d) => abrirFormDespesa(d),
+      onEdit: (d) => {
+        if (d.origem === 'cartao') {
+          window.location.hash = '#cartao';
+          toast('Parcela vinculada ao Cartão de Crédito. Edite na aba Cartão.');
+          return;
+        }
+        if (d.origem === 'divida') {
+          window.location.hash = '#dividas';
+          toast('Parcela vinculada a Dívidas Ativas. Edite na aba Dívidas.');
+          return;
+        }
+        abrirFormDespesa(d);
+      },
       onDelete: async (d) => {
+        if (d.origem === 'cartao') {
+          toast('Parcela gerada pelo Cartão de Crédito. Exclua o lançamento na aba Cartão.', 'error');
+          return;
+        }
+        if (d.origem === 'divida') {
+          toast('Parcela gerada por Dívidas Ativas. Exclua ou quite na aba Dívidas.', 'error');
+          return;
+        }
         const ok = await confirmDialog('Excluir Despesa', `Deseja excluir "${d.descricao}" (${formatBRL(d.valor)})?`, 'Excluir');
         if (!ok) return;
         const snapshot = state.despesas;
