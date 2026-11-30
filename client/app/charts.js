@@ -107,7 +107,7 @@ export function renderDoughnutChart(canvas, { labels, values }) {
           position: 'bottom',
           labels: { color: theme.text, boxWidth: 12, font: { size: 11 } }
         },
-        tooltip: brlTooltipCallback(horizontal)
+        tooltip: brlTooltipCallback(false)
       }
     }
   });
@@ -177,7 +177,7 @@ export function renderLineChart(canvas, { labels, label, data }) {
       maintainAspectRatio: false,
       plugins: {
         legend: { position: 'bottom', labels: { color: theme.text } },
-        tooltip: brlTooltipCallback(horizontal)
+        tooltip: brlTooltipCallback(false)
       },
       scales: {
         x: {
