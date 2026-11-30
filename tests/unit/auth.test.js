@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hashPassword,
   verifyPassword,
+  verifyPasswordAsync,
   safeEqualStr,
   signSession,
   verifySession
@@ -10,19 +11,23 @@ import {
 import { getConfig } from '../../server/config.js';
 
 describe('auth.js & config.js', () => {
-  it('gera hash scrypt, valida senha e rejeita entradas/hashes malformados', () => {
+  it('gera hash scrypt, valida senha e rejeita entradas/hashes malformados', async () => {
     assert.throws(() => hashPassword(''));
     assert.throws(() => hashPassword(null));
 
     const hash = hashPassword('26062026');
     assert.ok(hash.startsWith('scrypt$16384$8$1$'));
     assert.equal(verifyPassword('26062026', hash), true);
+    assert.equal(await verifyPasswordAsync('26062026', hash), true);
+    assert.equal(await verifyPasswordAsync('errada', hash), false);
     assert.equal(verifyPassword('errada', hash), false);
     assert.equal(verifyPassword(123, hash), false);
     assert.equal(verifyPassword('26062026', null), false);
     assert.equal(verifyPassword('26062026', 'formato-invalido'), false);
     assert.equal(verifyPassword('26062026', 'scrypt$0$8$1$abc$def'), false);
     assert.equal(verifyPassword('26062026', 'scrypt$16384$8$1$$def'), false);
+    assert.equal(await verifyPasswordAsync('26062026', 'scrypt$1048576$8$1$YWJj$ZGVm'), false);
+    assert.equal(await verifyPasswordAsync('26062026', 'scrypt$20000$8$1$YWJj$ZGVm'), false);
   });
 
   it('safeEqualStr compara em tempo constante com case-sensitivity', () => {

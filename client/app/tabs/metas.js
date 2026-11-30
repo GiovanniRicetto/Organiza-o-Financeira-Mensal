@@ -2,7 +2,7 @@ import { formatBRL, formatMesAno, formatPct, monthName } from '../format.js';
 import { RESPONSAVEIS } from '../schema.js';
 import { resumoMetas, evolucaoPatrimonial, registrarSnapshot, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
-import { h, mdButton, dataTable, badge, progressBar, openForm, confirmDialog, toast, moneySpan } from '../ui.js';
+import { h, mdButton, dataTable, badge, progressBar, openForm, confirmDialog, toast, toastUndo, moneySpan } from '../ui.js';
 import { renderLineChart } from '../charts.js';
 
 export function render(container, { state, filters, setState, today }) {
@@ -105,6 +105,7 @@ export function render(container, { state, filters, setState, today }) {
         { key: 'valorAlvo', label: 'Valor Alvo (R$)', align: 'num', render: (r) => formatBRL(r.valorAlvo) },
         { key: 'valorGuardado', label: 'Valor Guardado (R$)', align: 'num', render: (r) => formatBRL(r.valorGuardado) },
         { key: 'faltaGuardar', label: 'Falta Guardar (R$)', align: 'num', render: (r) => formatBRL(r.faltaGuardar) },
+        { key: 'aporteMensalSugerido', label: 'Aporte Sugerido (R$/mês)', align: 'num', render: (r) => formatBRL(r.aporteMensalSugerido) },
         { key: 'progresso', label: 'Progresso (%)', align: 'num', render: (r) => progressBar(r.progresso), renderTotal: (t) => formatPct(t.progresso, 1) },
         { key: 'status', label: 'Status', render: (r) => badge(r.status), renderTotal: () => '-' },
         { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel), renderTotal: () => '-' }
@@ -124,11 +125,12 @@ export function render(container, { state, filters, setState, today }) {
       onDelete: async (m) => {
         const ok = await confirmDialog('Excluir Meta', `Deseja excluir a meta "${m.objetivo}"?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.metas;
         setState((prev) => ({
           ...prev,
           metas: prev.metas.filter((item) => item.id !== m.id)
         }));
-        toast('Meta excluída.');
+        toastUndo('Meta excluída.', () => setState((prev) => ({ ...prev, metas: snapshot })), 'Exclusão desfeita.');
       }
     })
   );
@@ -216,11 +218,12 @@ export function render(container, { state, filters, setState, today }) {
       onDelete: async (p) => {
         const ok = await confirmDialog('Excluir Registro', `Deseja excluir o snapshot de "${formatMesAno(p.periodo)}"?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.patrimonio;
         setState((prev) => ({
           ...prev,
           patrimonio: prev.patrimonio.filter((item) => item.id !== p.id)
         }));
-        toast('Registro excluído.');
+        toastUndo('Registro excluído.', () => setState((prev) => ({ ...prev, patrimonio: snapshot })), 'Exclusão desfeita.');
       }
     }),
     h(

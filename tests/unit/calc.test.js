@@ -26,6 +26,12 @@ import {
   registrarSnapshot,
   projetarDespesasCredito,
   projetarDespesasCreditoAno,
+  projetarDespesasAssinaturas,
+  assinaturaJaLancadaNoPeriodo,
+  diagnosticoAssinaturasPeriodo,
+  provisaoCalc,
+  planejamentoOrcamento,
+  rateioCasal,
   getAvailableYears,
   sortByDateDesc,
   matchBuscaEStatus
@@ -88,6 +94,22 @@ describe('calc.js', () => {
     const cat = gastosPorCategoria(seed, { mes: 12, ano: 'todos', visao: 'Todos' });
     const rowDiv = cat.rows.find((r) => r.categoria === 'Dívidas / Financiamentos');
     assertMoney(rowDiv.totalGasto, 2820);
+
+    // Lançamento manual em categoria especial não deve sumir do Resumo
+    seed.despesas.push({
+      id: 'desp-extra-div',
+      responsavel: 'Ana',
+      data: '2024-12-05',
+      descricao: 'Amortização avulsa',
+      categoria: 'Dívidas / Financiamentos',
+      formaPagamento: 'PIX',
+      valor: 500,
+      status: 'Pago',
+      mesRef: 12,
+      anoRef: 2024
+    });
+    const catComManual = gastosPorCategoria(seed, { mes: 12, ano: 2024, visao: 'Todos' });
+    assertMoney(catComManual.rows.find((r) => r.categoria === 'Dívidas / Financiamentos').totalGasto, 3320);
   });
 
   it('calcula cartões de crédito e fatura por responsável', () => {
@@ -123,14 +145,15 @@ describe('calc.js', () => {
     assertMoney(porResp.rows.find((r) => r.responsavel === 'Conjunto').faturaAtual, 1580.50);
   });
 
-  it('calcula Resumo em Dezembro (Todos)', () => {
+  it('calcula Resumo em Dezembro (Todos) incluindo assinaturas ativas projetadas', () => {
     const seed = createSeed();
     const filters = { mes: 12, ano: 'todos', visao: 'Todos' };
     const k = kpis(seed, filters);
 
     assertMoney(k.totalReceitas, 0);
-    assertMoney(k.totalGastos, 4225.40);
-    assertMoney(k.saldoLiquido, -4225.40);
+    // 4225.40 + 249.60 (assinaturas ativas projetadas) = 4475.00
+    assertMoney(k.totalGastos, 4475.00);
+    assertMoney(k.saldoLiquido, -4475.00);
     assertMoney(k.faturaCartoes, 535.40);
     assertMoney(k.saldoDevedorDividas, 161979.35);
     assertMoney(k.patrimonioInvestido, 92750.00);
@@ -140,38 +163,39 @@ describe('calc.js', () => {
     assertMoney(byCat['Moradia'].totalGasto, 245.50);
     assertMoney(byCat['Alimentação'].totalGasto, 0);
     assertMoney(byCat['Transporte'].totalGasto, 0);
-    assertMoney(byCat['Saúde & Cuidados'].totalGasto, 0);
-    assertMoney(byCat['Lazer & Estilo de Vida'].totalGasto, 0);
+    assertMoney(byCat['Saúde & Cuidados'].totalGasto, 119.90);
+    assertMoney(byCat['Lazer & Estilo de Vida'].totalGasto, 90.80);
     assertMoney(byCat['Educação'].totalGasto, 0);
     assertMoney(byCat['Eletrônicos'].totalGasto, 289.90);
     assertMoney(byCat['Dívidas / Financiamentos'].totalGasto, 3140.00);
     assertMoney(byCat['Provisões e Reservas'].totalGasto, 550.00);
-    assertMoney(byCat['Outros'].totalGasto, 0);
+    assertMoney(byCat['Outros'].totalGasto, 38.90);
     assertMoney(cat.total.teto, 10900.00);
   });
 
-  it('calcula Resumo e totais da Aba 2 em Maio (todos e 2024) e ano vazio 2023', () => {
+  it('calcula Resumo e totais da Aba 2 em Maio (todos e 2024) considerando fechamento do cartão e assinaturas', () => {
     const seed = createSeed();
 
     for (const ano of ['todos', 2024]) {
       const filters = { mes: 5, ano, visao: 'Todos' };
       const k = kpis(seed, filters);
       assertMoney(k.totalReceitas, 8130.00);
-      assertMoney(k.totalGastos, 9875.30);
-      assertMoney(k.saldoLiquido, -1745.30);
+      // lanc-8 (dia 22 >= fech 12) e lanc-9 (dia 25 >= fech 25) vão para Junho (-235.00); assinaturas ativas (+249.60)
+      assertMoney(k.totalGastos, 9889.90);
+      assertMoney(k.saldoLiquido, -1759.90);
 
       const byCat = Object.fromEntries(
         gastosPorCategoria(seed, filters).rows.map((r) => [r.categoria, r.totalGasto])
       );
       assertMoney(byCat['Moradia'], 2670.50);
       assertMoney(byCat['Alimentação'], 1110.00);
-      assertMoney(byCat['Transporte'], 430.00);
-      assertMoney(byCat['Saúde & Cuidados'], 525.00);
+      assertMoney(byCat['Transporte'], 280.00);
+      assertMoney(byCat['Saúde & Cuidados'], 644.90);
       assertMoney(byCat['Educação'], 320.00);
 
       const aba2 = totaisAba2(seed, filters);
       assertMoney(aba2.totalReceitas, 8130.00);
-      assertMoney(aba2.totalDespesas, 10875.30);
+      assertMoney(aba2.totalDespesas, 10889.90);
     }
 
     const k2023 = kpis(seed, { mes: 5, ano: 2023, visao: 'Todos' });
@@ -183,9 +207,9 @@ describe('calc.js', () => {
     const comp = comparativoPorPessoa(seed, { mes: 12, ano: 'todos', visao: 'Todos' });
     const byResp = Object.fromEntries(comp.rows.map((r) => [r.responsavel, r]));
 
-    assertMoney(byResp.Ana.despesas, 1089.90);
+    assertMoney(byResp.Ana.despesas, 1209.80);
     assertMoney(byResp.Giovanni.despesas, 1240.00);
-    assertMoney(byResp.Conjunto.despesas, 1895.50);
+    assertMoney(byResp.Conjunto.despesas, 2025.20);
 
     assertMoney(byResp.Ana.investimentos, 26070.00);
     assertMoney(byResp.Giovanni.investimentos, 25080.00);
@@ -198,6 +222,7 @@ describe('calc.js', () => {
     const catAna = gastosPorCategoria(seed, { mes: 12, ano: 'todos', visao: 'Ana' });
     const anaByCat = Object.fromEntries(catAna.rows.map((r) => [r.categoria, r.totalGasto]));
     assertMoney(anaByCat['Dívidas / Financiamentos'], 800.00);
+    assertMoney(anaByCat['Saúde & Cuidados'], 119.90);
     assertMoney(anaByCat['Provisões e Reservas'], 0);
   });
 
@@ -383,16 +408,22 @@ describe('calc.js', () => {
     assert.equal(evolucaoPatrimonial(empty.patrimonio).variacaoAcumulada, 0);
   });
 
-  it('projeta parcelas de cartão e empréstimos nos meses seguintes e gera overflow de anos', () => {
+  it('projeta parcelas de cartão considerando dia de fechamento e preserva histórico após quitação', () => {
     const state = createEmptyState();
     state.cartoes.push({
       id: 'c1', nome: 'Nubank', limite: 5000, diaFechamento: 5, diaVencimento: 12, responsavel: 'Conjunto'
     });
-    // Compra parcelada em 4x a partir de Nov/2026 -> Nov/2026, Dez/2026, Jan/2027, Fev/2027
+    // Compra dia 15/11 (após fechamento dia 5) em 4x -> Dez/2026, Jan/2027, Fev/2027, Mar/2027
     state.lancamentos.push({
       id: 'l1', data: '2026-11-15', descricao: 'TV 4K', cartaoId: 'c1',
       categoria: 'Eletrônicos', parcelaAtual: 1, totalParcelas: 4, valorParcela: 500,
       status: 'Ativa', responsavel: 'Conjunto'
+    });
+    // Compra dia 04/11 (antes do fechamento dia 5) à vista -> Nov/2026
+    state.lancamentos.push({
+      id: 'l2', data: '2026-11-04', descricao: 'Farmácia', cartaoId: 'c1',
+      categoria: 'Saúde & Cuidados', parcelaAtual: 1, totalParcelas: 1, valorParcela: 100,
+      status: 'À Vista', responsavel: 'Ana'
     });
     // Empréstimo em 15x a partir de Nov/2026 -> vai até Jan/2028
     state.dividas.push({
@@ -405,57 +436,71 @@ describe('calc.js', () => {
     assert.equal(projetarDespesasCredito(state, { mes: 10, ano: 2026, visao: 'Todos' }).length, 0);
     assertMoney(kpis(state, { mes: 10, ano: 2026, visao: 'Todos' }).totalGastos, 0);
 
-    // Mês da compra (Nov/2026): parcela 1/4 (500) + parcela 1/15 (300) = 800
+    // Mês Nov/2026: Farmácia (dia 4 < 5 -> Nov/2026) + Empréstimo 1/15 = 400 (TV 4K vai para Dez/2026)
     const nov = projetarDespesasCredito(state, { mes: 11, ano: 2026, visao: 'Todos' });
     assert.equal(nov.length, 2);
-    assert.ok(nov.some((r) => r.descricao.includes('1/4') && r.valor === 500));
+    assert.ok(nov.some((r) => r.descricao.includes('Farmácia') && r.valor === 100));
     assert.ok(nov.some((r) => r.descricao.includes('1/15') && r.valor === 300));
-    assertMoney(kpis(state, { mes: 11, ano: 2026, visao: 'Todos' }).totalGastos, 800);
-    assertMoney(totaisAba2(state, { mes: 11, ano: 2026, visao: 'Todos' }).totalDespesas, 800);
+    assertMoney(kpis(state, { mes: 11, ano: 2026, visao: 'Todos' }).totalGastos, 400);
 
-    // Virada de ano (Jan/2027): parcela 3/4 (500) + parcela 3/15 (300) = 800
+    // Dez/2026: TV 4K (parcela 1/4 = 500) + Empréstimo (2/15 = 300) = 800
+    const dez26 = projetarDespesasCredito(state, { mes: 12, ano: 2026, visao: 'Todos' });
+    assert.ok(dez26.some((r) => r.descricao.includes('1/4') && r.valor === 500));
+    assertMoney(kpis(state, { mes: 12, ano: 2026, visao: 'Todos' }).totalGastos, 800);
+
+    // Virada de ano (Jan/2027): TV 4K (parcela 2/4 = 500) + Empréstimo (3/15 = 300) = 800
     const jan27 = projetarDespesasCredito(state, { mes: 1, ano: 2027, visao: 'Todos' });
-    assert.ok(jan27.some((r) => r.descricao.includes('3/4')));
+    assert.ok(jan27.some((r) => r.descricao.includes('2/4')));
     assert.ok(jan27.some((r) => r.descricao.includes('3/15')));
     assertMoney(kpis(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalGastos, 800);
 
-    // Após quitação do cartão (Mar/2027): apenas empréstimo (parcela 5/15 = 300)
-    assertMoney(kpis(state, { mes: 3, ano: 2027, visao: 'Todos' }).totalGastos, 300);
+    // Após quitação do cartão (Abr/2027): apenas empréstimo (parcela 6/15 = 300)
+    assertMoney(kpis(state, { mes: 4, ano: 2027, visao: 'Todos' }).totalGastos, 300);
 
     // Overflow de anos inclui 2026, 2027 e 2028
     const anos = getAvailableYears(state, new Date(2026, 10, 30));
     assert.deepEqual(anos, [2028, 2027, 2026]);
 
     // Aba Cartão filtrada por período atualiza fatura, comprometimento e parcelaNoPeriodo
-    const fNov26 = { mes: 11, ano: 2026, visao: 'Todos' };
+    const fDez26 = { mes: 12, ano: 2026, visao: 'Todos' };
     const fJan27 = { mes: 1, ano: 2027, visao: 'Todos' };
-    const fMar27 = { mes: 3, ano: 2027, visao: 'Todos' };
+    const fAbr27 = { mes: 4, ano: 2027, visao: 'Todos' };
 
-    const cardNov26 = resumoCartoes(state, 'Todos', fNov26);
-    assertMoney(cardNov26.total.faturaAtual, 500);
-    assertMoney(cardNov26.total.comprometido, 2000);
-    assertMoney(cardNov26.total.limiteDisponivel, 3000);
-    assert.equal(lancamentoCalc(state.lancamentos[0], fNov26).parcelaNoPeriodo, 1);
+    const cardDez26 = resumoCartoes(state, 'Todos', fDez26);
+    assertMoney(cardDez26.total.faturaAtual, 500);
+    assertMoney(cardDez26.total.comprometido, 2000);
+    assertMoney(cardDez26.total.limiteDisponivel, 3000);
+    assert.equal(lancamentoCalc(state.lancamentos[0], fDez26, state.cartoes).parcelaNoPeriodo, 1);
 
     const cardJan27 = resumoCartoes(state, 'Todos', fJan27);
     assertMoney(cardJan27.total.faturaAtual, 500);
-    assertMoney(cardJan27.total.comprometido, 1000);
-    assertMoney(cardJan27.total.limiteDisponivel, 4000);
-    assert.equal(lancamentoCalc(state.lancamentos[0], fJan27).parcelaNoPeriodo, 3);
+    assertMoney(cardJan27.total.comprometido, 1500);
+    assertMoney(cardJan27.total.limiteDisponivel, 3500);
+    assert.equal(lancamentoCalc(state.lancamentos[0], fJan27, state.cartoes).parcelaNoPeriodo, 2);
     assertMoney(faturaPorResponsavel(state, fJan27).total.faturaAtual, 500);
 
-    const cardMar27 = resumoCartoes(state, 'Todos', fMar27);
-    assertMoney(cardMar27.total.faturaAtual, 0);
-    assertMoney(cardMar27.total.limiteDisponivel, 5000);
-    assert.equal(lancamentoCalc(state.lancamentos[0], fMar27).ativoNoPeriodo, false);
+    const cardAbr27 = resumoCartoes(state, 'Todos', fAbr27);
+    assertMoney(cardAbr27.total.faturaAtual, 0);
+    assertMoney(cardAbr27.total.limiteDisponivel, 5000);
+    assert.equal(lancamentoCalc(state.lancamentos[0], fAbr27, state.cartoes).ativoNoPeriodo, false);
 
-    // Projeção anual de 2027 traz Fev/2027 do cartão (2 parcelas: Jan e Fev) + 12 meses do empréstimo
+    // Projeção anual de 2027 traz Jan..Mar/2027 do cartão (3 parcelas) + 12 meses do empréstimo
     const proj2027 = projetarDespesasCreditoAno(state, { mes: 1, ano: 2027, visao: 'Todos' });
-    assert.equal(proj2027.filter((r) => r.origem === 'cartao').length, 2);
+    assert.equal(proj2027.filter((r) => r.origem === 'cartao').length, 3);
     assert.equal(proj2027.filter((r) => r.origem === 'divida').length, 12);
+
+    // Avançar Mês das Parcelas quita Farmácia (À Vista), mas preserva histórico de Nov/2026 como Pago sem travar limite
+    state.lancamentos = avancarMesParcelas(state.lancamentos);
+    assert.equal(state.lancamentos[1].status, 'Quitada');
+    const novAposQuitacao = projetarDespesasCredito(state, { mes: 11, ano: 2026, visao: 'Todos' });
+    const farmaciaHist = novAposQuitacao.find((r) => r.origemId === 'l2');
+    assert.ok(farmaciaHist);
+    assert.equal(farmaciaHist.status, 'Pago');
+    assertMoney(lancamentoCalc(state.lancamentos[1], { mes: 11, ano: 2026, visao: 'Todos' }, state.cartoes).comprometido, 0);
 
     // Resumo de dívidas projetado por mês/ano (antes do início, durante e após quitação em Fev/2028)
     const todayRef = new Date(2026, 10, 30);
+    const fNov26 = { mes: 11, ano: 2026, visao: 'Todos' };
     const divAntes = resumoDividas(state, 'Todos', { mes: 10, ano: 2026, visao: 'Todos' }, todayRef);
     assert.equal(divAntes.rows[0].statusEfetivo, 'Futura');
     assertMoney(divAntes.total.saldoDevedor, 0);
@@ -475,6 +520,99 @@ describe('calc.js', () => {
     assert.equal(divFev28.rows[0].statusEfetivo, 'Quitada');
     assertMoney(divFev28.total.saldoDevedor, 0);
     assertMoney(divFev28.total.valorParcela, 0);
+  });
+
+  it('projeta assinaturas ativas com validador anti-duplicidade na fatura e despesas', () => {
+    const state = createEmptyState();
+    state.cartoes.push({
+      id: 'c1', nome: 'Nubank', limite: 5000, diaFechamento: 25, diaVencimento: 5, responsavel: 'Conjunto'
+    });
+    state.assinaturas.push(
+      { id: 'a1', servico: 'Netflix Premium', categoria: 'Lazer & Estilo de Vida', periodicidade: 'Mensal', valor: 55.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 15, status: 'Ativa', responsavel: 'Conjunto' },
+      { id: 'a2', servico: 'Academia Smart Fit', categoria: 'Saúde & Cuidados', periodicidade: 'Mensal', valor: 120.00, formaPagamento: 'Débito', diaCobranca: 5, status: 'Ativa', responsavel: 'Ana' },
+      { id: 'a3', servico: 'Clube Pausado', categoria: 'Outros', periodicidade: 'Mensal', valor: 50.00, formaPagamento: 'PIX', diaCobranca: 10, status: 'Pausada', responsavel: 'Giovanni' }
+    );
+
+    const filters = { mes: 11, ano: 2026, visao: 'Todos' };
+    // Sem lançamentos manuais: projeta Netflix e Academia (2 itens = 175.90)
+    let proj = projetarDespesasAssinaturas(state, filters);
+    assert.equal(proj.length, 2);
+    assertMoney(kpis(state, filters).totalGastos, 175.90);
+
+    // Ao lançar Netflix na fatura do cartão no mesmo mês, o validador detecta e não duplica!
+    state.lancamentos.push({
+      id: 'l1', data: '2026-11-15', descricao: 'Netflix Premium', cartaoId: 'c1',
+      categoria: 'Lazer & Estilo de Vida', parcelaAtual: 1, totalParcelas: 1, valorParcela: 55.90,
+      status: 'À Vista', responsavel: 'Conjunto'
+    });
+
+    const conflito = assinaturaJaLancadaNoPeriodo(state.assinaturas[0], state, filters);
+    assert.ok(conflito);
+    assert.equal(conflito.tipo, 'cartao');
+
+    const diag = diagnosticoAssinaturasPeriodo(state, filters);
+    assert.equal(diag.get('a1').statusProjecao, 'ja_lancada');
+    assert.equal(diag.get('a2').statusProjecao, 'projetada');
+    assert.equal(diag.get('a3').statusProjecao, 'inativa');
+
+    proj = projetarDespesasAssinaturas(state, filters);
+    assert.equal(proj.length, 1);
+    assert.equal(proj[0].origemId, 'a2');
+    // Total no Resumo continua 55.90 (cartão) + 120.00 (academia) = 175.90 (sem duplicidade!)
+    assertMoney(kpis(state, filters).totalGastos, 175.90);
+  });
+
+  it('calcula Planejamento 2.0 (provisões sugeridas, metas, orçamento, caixa e rateio casal)', () => {
+    const todayRef = new Date(2026, 4, 10); // Maio/2026
+    const filters = { mes: 5, ano: 2026, visao: 'Todos' };
+    const state = createEmptyState();
+
+    state.receitas.push(
+      { id: 'r1', responsavel: 'Ana', data: '2026-05-05', descricao: 'Salário Ana', categoria: 'Salário', valor: 6000, status: 'Recebido', mesRef: 5, anoRef: 2026 },
+      { id: 'r2', responsavel: 'Giovanni', data: '2026-05-10', descricao: 'Salário Gio', categoria: 'Salário', valor: 4000, status: 'Pendente', mesRef: 5, anoRef: 2026 }
+    );
+    state.despesas.push(
+      { id: 'd1', responsavel: 'Conjunto', data: '2026-05-02', descricao: 'Aluguel', categoria: 'Moradia', formaPagamento: 'Boleto', valor: 2000, status: 'Pago', mesRef: 5, anoRef: 2026 },
+      { id: 'd2', responsavel: 'Ana', data: '2026-05-12', descricao: 'Luz Pendente', categoria: 'Moradia', formaPagamento: 'PIX', valor: 200, status: 'Pendente', mesRef: 5, anoRef: 2026 }
+    );
+    state.provisoes.push({
+      id: 'p1', descricao: 'Seguro Carro', mesPrevisto: 7, valorAnual: 3000, valorReservado: 1200, status: 'Guardando', responsavel: 'Conjunto'
+    });
+    state.metas.push({
+      id: 'm1', objetivo: 'Viagem', prazo: '2026-08', valorAlvo: 4000, valorGuardado: 1600, responsavel: 'Conjunto'
+    });
+
+    // Provisão: faltam 1800 em 3 meses (Mai, Jun, Jul) -> 600/mês
+    const prov = provisaoCalc(state.provisoes[0], filters, todayRef);
+    assert.equal(prov.mesesAteVencimento, 3);
+    assertMoney(prov.aporteSugerido, 600);
+
+    // Orçamento Planejamento 2.0
+    const orc = planejamentoOrcamento(state, filters, todayRef);
+    assertMoney(orc.receitaPrevista, 10000);
+    assertMoney(orc.tetoTotal, 10900);
+    assertMoney(orc.saldoLivreTetos, -900);
+    assertMoney(orc.provisoesAporteSugerido, 600);
+    // Meta: faltam 2400 em 4 meses (Mai, Jun, Jul, Ago) -> 600/mês
+    assertMoney(orc.metasAporteSugerido, 600);
+    assertMoney(orc.totalCompromissos, 1200);
+    assertMoney(orc.saldoLivreCompromissos, 8800);
+
+    // Realizado vs Pendente (caixa)
+    const k = kpis(state, filters, todayRef);
+    assertMoney(k.detalhesCaixa.receitasRecebidas, 6000);
+    assertMoney(k.detalhesCaixa.receitasPendentes, 4000);
+    assertMoney(k.detalhesCaixa.gastosPagos, 2000);
+    assertMoney(k.detalhesCaixa.gastosPendentes, 200);
+    assertMoney(k.detalhesCaixa.saldoRealizado, 4000);
+
+    // Rateio Casal sobre despesas Conjunto (Aluguel 2000 + Provisão 250/mês = 2250)
+    const rateio = rateioCasal(state, filters, todayRef);
+    assertMoney(rateio.despesaConjuntaLiquida, 2250);
+    assertMoney(rateio.igualitario.ana, 1125);
+    assertMoney(rateio.igualitario.giovanni, 1125);
+    assertMoney(rateio.proporcional.ana, 1350); // 60% de 2250
+    assertMoney(rateio.proporcional.giovanni, 900); // 40% de 2250
   });
 
   it('ordena por data decrescente e filtra por busca textual e status', () => {

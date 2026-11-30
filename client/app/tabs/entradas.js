@@ -12,43 +12,21 @@ import {
   matchVisao,
   totaisAba2,
   projetarDespesasCredito,
+  projetarDespesasAssinaturas,
   projetarDespesasCreditoAno,
   sortByDateDesc,
   matchBuscaEStatus
 } from '../calc.js';
 import { generateId } from '../storage.js';
-import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
+import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, toastUndo } from '../ui.js';
 
 let mostrarTodos = false;
 let buscaTexto = '';
 let statusFiltro = 'Todos';
 
-export function render(container, { state, filters, setState, rerender }) {
+export function render(container, { state, filters, setState }) {
   const mesLabel = monthName(filters.mes).toUpperCase();
   const totais = totaisAba2(state, filters);
-
-  const receitasFiltradas = state.receitas
-    .filter(
-      (r) =>
-        matchVisao(r.responsavel, filters.visao) &&
-        (mostrarTodos || matchPeriodo(r, filters)) &&
-        matchBuscaEStatus(r, buscaTexto, statusFiltro)
-    )
-    .sort(sortByDateDesc);
-
-  const despesasManuais = state.despesas.filter(
-    (d) =>
-      matchVisao(d.responsavel, filters.visao) &&
-      (mostrarTodos || matchPeriodo(d, filters)) &&
-      matchBuscaEStatus(d, buscaTexto, statusFiltro)
-  );
-  const despesasCreditoLista = mostrarTodos
-    ? projetarDespesasCreditoAno(state, filters)
-    : projetarDespesasCredito(state, filters);
-  const despesasCredito = despesasCreditoLista.filter((d) =>
-    matchBuscaEStatus(d, buscaTexto, statusFiltro)
-  );
-  const despesasFiltradas = [...despesasManuais, ...despesasCredito].sort(sortByDateDesc);
 
   const syncMesAnoFromDate = async (fieldName, val, inputs) => {
     if (fieldName !== 'data') return;
@@ -169,11 +147,185 @@ export function render(container, { state, filters, setState, rerender }) {
     }
   };
 
+  const tablesWrap = h('div', { className: 'tab-tables-stack' });
+
+  const renderTables = () => {
+    const receitasFiltradas = state.receitas
+      .filter(
+        (r) =>
+          matchVisao(r.responsavel, filters.visao) &&
+          (mostrarTodos || matchPeriodo(r, filters)) &&
+          matchBuscaEStatus(r, buscaTexto, statusFiltro)
+      )
+      .sort(sortByDateDesc);
+
+    const despesasManuais = state.despesas.filter(
+      (d) =>
+        matchVisao(d.responsavel, filters.visao) &&
+        (mostrarTodos || matchPeriodo(d, filters)) &&
+        matchBuscaEStatus(d, buscaTexto, statusFiltro)
+    );
+    const despesasProjetadasLista = mostrarTodos
+      ? projetarDespesasCreditoAno(state, filters)
+      : [...projetarDespesasCredito(state, filters), ...projetarDespesasAssinaturas(state, filters)];
+    const despesasProjetadas = despesasProjetadasLista.filter((d) =>
+      matchBuscaEStatus(d, buscaTexto, statusFiltro)
+    );
+    const despesasFiltradas = [...despesasManuais, ...despesasProjetadas].sort(sortByDateDesc);
+
+    const periodoHeaderLabel = mostrarTodos
+      ? `TODOS OS LANÇAMENTOS (${filters.ano})`
+      : `${mesLabel} DE ${filters.ano}`;
+
+    const receitasSection = h(
+      'section',
+      { className: 'section-card' },
+      h(
+        'div',
+        { className: 'section-header' },
+        h(
+          'div',
+          null,
+          h('h2', { className: 'section-title' }, `RECEITAS E ENTRADAS - ${periodoHeaderLabel}`),
+          h('p', { className: 'section-subtitle' }, 'Controle Mensal de Entradas e Gastos')
+        ),
+        h(
+          'div',
+          { className: 'section-actions' },
+          h('span', { className: 'header-kpi-pill' }, `TOTAL RECEITAS (MÊS): ${formatBRL(totais.totalReceitas)}`),
+          mdButton({ variant: 'filled', label: 'Nova Receita', icon: 'add', onClick: () => abrirFormReceita() })
+        )
+      ),
+      dataTable({
+        columns: [
+          { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel) },
+          { key: 'data', label: 'Data', render: (r) => formatDate(r.data) },
+          { key: 'descricao', label: 'Fonte / Descrição' },
+          { key: 'categoria', label: 'Categoria' },
+          { key: 'valor', label: 'Valor (R$)', align: 'num', render: (r) => formatBRL(r.valor) },
+          { key: 'status', label: 'Status', render: (r) => badge(r.status) },
+          { key: 'mesRef', label: 'Mês Ref.', render: (r) => `${monthName(r.mesRef)}/${r.anoRef}` }
+        ],
+        rows: receitasFiltradas,
+        extraActions: [
+          {
+            icon: 'check_circle',
+            label: 'Marcar como Recebido',
+            isVisible: (r) => r.status !== 'Recebido',
+            onClick: (r) => {
+              setState((prev) => ({
+                ...prev,
+                receitas: prev.receitas.map((item) => (item.id === r.id ? { ...item, status: 'Recebido' } : item))
+              }));
+              toast(`"${r.descricao}" marcada como Recebido.`);
+            }
+          }
+        ],
+        onEdit: (r) => abrirFormReceita(r),
+        onDelete: async (r) => {
+          const ok = await confirmDialog('Excluir Receita', `Deseja excluir "${r.descricao}" (${formatBRL(r.valor)})?`, 'Excluir');
+          if (!ok) return;
+          const snapshot = state.receitas;
+          setState((prev) => ({
+            ...prev,
+            receitas: prev.receitas.filter((item) => item.id !== r.id)
+          }));
+          toastUndo('Receita excluída.', () => setState((prev) => ({ ...prev, receitas: snapshot })), 'Exclusão desfeita.');
+        }
+      })
+    );
+
+    const despesasSection = h(
+      'section',
+      { className: 'section-card' },
+      h(
+        'div',
+        { className: 'section-header' },
+        h('h2', { className: 'section-title' }, `DESPESAS E GASTOS - ${periodoHeaderLabel}`),
+        h(
+          'div',
+          { className: 'section-actions' },
+          h('span', { className: 'header-kpi-pill' }, `TOTAL GASTOS (MÊS): ${formatBRL(totais.totalDespesas)}`),
+          mdButton({ variant: 'filled', label: 'Nova Despesa', icon: 'add', onClick: () => abrirFormDespesa() })
+        )
+      ),
+      dataTable({
+        columns: [
+          { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel) },
+          { key: 'data', label: 'Data', render: (r) => formatDate(r.data) },
+          { key: 'descricao', label: 'Descrição do Gasto' },
+          { key: 'categoria', label: 'Categoria' },
+          { key: 'formaPagamento', label: 'Forma de Pagamento' },
+          { key: 'valor', label: 'Valor (R$)', align: 'num', render: (r) => formatBRL(r.valor) },
+          { key: 'status', label: 'Status', render: (r) => badge(r.status) },
+          { key: 'mesRef', label: 'Mês Ref.', render: (r) => `${monthName(r.mesRef)}/${r.anoRef}` }
+        ],
+        rows: despesasFiltradas,
+        extraActions: [
+          {
+            icon: 'check_circle',
+            label: 'Marcar como Pago',
+            isVisible: (d) => !d.origem && d.status !== 'Pago',
+            onClick: (d) => {
+              setState((prev) => ({
+                ...prev,
+                despesas: prev.despesas.map((item) => (item.id === d.id ? { ...item, status: 'Pago' } : item))
+              }));
+              toast(`"${d.descricao}" marcada como Pago.`);
+            }
+          }
+        ],
+        onEdit: (d) => {
+          if (d.origem === 'cartao') {
+            window.location.hash = '#cartao';
+            toast('Parcela vinculada ao Cartão de Crédito. Edite na aba Cartão.');
+            return;
+          }
+          if (d.origem === 'divida') {
+            window.location.hash = '#dividas';
+            toast('Parcela vinculada a Dívidas Ativas. Edite na aba Dívidas.');
+            return;
+          }
+          if (d.origem === 'assinatura') {
+            window.location.hash = '#planejamento';
+            toast('Assinatura recorrente projetada. Edite na aba Planejamento.');
+            return;
+          }
+          abrirFormDespesa(d);
+        },
+        onDelete: async (d) => {
+          if (d.origem === 'cartao') {
+            toast('Parcela gerada pelo Cartão de Crédito. Exclua o lançamento na aba Cartão.', 'error');
+            return;
+          }
+          if (d.origem === 'divida') {
+            toast('Parcela gerada por Dívidas Ativas. Exclua ou quite na aba Dívidas.', 'error');
+            return;
+          }
+          if (d.origem === 'assinatura') {
+            toast('Assinatura recorrente automática. Pause ou cancele na aba Planejamento.', 'error');
+            return;
+          }
+          const ok = await confirmDialog('Excluir Despesa', `Deseja excluir "${d.descricao}" (${formatBRL(d.valor)})?`, 'Excluir');
+          if (!ok) return;
+          const snapshot = state.despesas;
+          setState((prev) => ({
+            ...prev,
+            despesas: prev.despesas.filter((item) => item.id !== d.id)
+          }));
+          toastUndo('Despesa excluída.', () => setState((prev) => ({ ...prev, despesas: snapshot })), 'Exclusão desfeita.');
+        }
+      })
+    );
+
+    tablesWrap.replaceChildren(receitasSection, despesasSection);
+  };
+
   const checkboxEl = h('md-checkbox', { 'touch-target': 'wrapper' });
   checkboxEl.checked = mostrarTodos;
   checkboxEl.addEventListener('change', (e) => {
     mostrarTodos = Boolean(e.target.checked);
-    rerender();
+    renderTables();
   });
 
   const filterToggle = h('label', { className: 'checkbox-inline' }, checkboxEl, 'Mostrar todos os lançamentos');
@@ -186,15 +338,7 @@ export function render(container, { state, filters, setState, rerender }) {
     value: buscaTexto,
     onInput: (e) => {
       buscaTexto = e.target.value;
-      const pos = e.target.selectionStart;
-      rerender();
-      requestAnimationFrame(() => {
-        const el = document.querySelector('.toolbar-search-input');
-        if (el) {
-          el.focus();
-          if (typeof pos === 'number') el.setSelectionRange(pos, pos);
-        }
-      });
+      renderTables();
     }
   });
 
@@ -205,7 +349,7 @@ export function render(container, { state, filters, setState, rerender }) {
       'aria-label': 'Filtrar por status',
       onChange: (e) => {
         statusFiltro = e.target.value;
-        rerender();
+        renderTables();
       }
     },
     ['Todos', 'Pago', 'Recebido', 'Pendente', 'Atrasado'].map((st) =>
@@ -219,155 +363,6 @@ export function render(container, { state, filters, setState, rerender }) {
     h('div', { className: 'tab-toolbar-row' }, searchInput, statusSelect, filterToggle)
   );
 
-  const periodoHeaderLabel = mostrarTodos
-    ? `TODOS OS LANÇAMENTOS (${filters.ano})`
-    : `${mesLabel} DE ${filters.ano}`;
-
-  // Tabela 1 — RECEITAS E ENTRADAS
-  const receitasSection = h(
-    'section',
-    { className: 'section-card' },
-    h(
-      'div',
-      { className: 'section-header' },
-      h(
-        'div',
-        null,
-        h('h2', { className: 'section-title' }, `RECEITAS E ENTRADAS - ${periodoHeaderLabel}`),
-        h('p', { className: 'section-subtitle' }, 'Controle Mensal de Entradas e Gastos')
-      ),
-      h(
-        'div',
-        { className: 'section-actions' },
-        h('span', { className: 'header-kpi-pill' }, `TOTAL RECEITAS (MÊS): ${formatBRL(totais.totalReceitas)}`),
-        mdButton({ variant: 'filled', label: 'Nova Receita', icon: 'add', onClick: () => abrirFormReceita() })
-      )
-    ),
-    dataTable({
-      columns: [
-        { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel) },
-        { key: 'data', label: 'Data', render: (r) => formatDate(r.data) },
-        { key: 'descricao', label: 'Fonte / Descrição' },
-        { key: 'categoria', label: 'Categoria' },
-        { key: 'valor', label: 'Valor (R$)', align: 'num', render: (r) => formatBRL(r.valor) },
-        { key: 'status', label: 'Status', render: (r) => badge(r.status) },
-        { key: 'mesRef', label: 'Mês Ref.', render: (r) => `${monthName(r.mesRef)}/${r.anoRef}` }
-      ],
-      rows: receitasFiltradas,
-      extraActions: [
-        {
-          icon: 'check_circle',
-          label: 'Marcar como Recebido',
-          isVisible: (r) => r.status !== 'Recebido',
-          onClick: (r) => {
-            setState((prev) => ({
-              ...prev,
-              receitas: prev.receitas.map((item) => (item.id === r.id ? { ...item, status: 'Recebido' } : item))
-            }));
-            toast(`"${r.descricao}" marcada como Recebido.`);
-          }
-        }
-      ],
-      onEdit: (r) => abrirFormReceita(r),
-      onDelete: async (r) => {
-        const ok = await confirmDialog('Excluir Receita', `Deseja excluir "${r.descricao}" (${formatBRL(r.valor)})?`, 'Excluir');
-        if (!ok) return;
-        const snapshot = state.receitas;
-        setState((prev) => ({
-          ...prev,
-          receitas: prev.receitas.filter((item) => item.id !== r.id)
-        }));
-        toast('Receita excluída.', {
-          actionLabel: 'Desfazer',
-          onAction: () => {
-            setState((prev) => ({ ...prev, receitas: snapshot }));
-            toast('Exclusão desfeita.');
-          }
-        });
-      }
-    })
-  );
-
-  // Tabela 2 — DESPESAS E GASTOS
-  const despesasSection = h(
-    'section',
-    { className: 'section-card' },
-    h(
-      'div',
-      { className: 'section-header' },
-      h('h2', { className: 'section-title' }, `DESPESAS E GASTOS - ${periodoHeaderLabel}`),
-      h(
-        'div',
-        { className: 'section-actions' },
-        h('span', { className: 'header-kpi-pill' }, `TOTAL GASTOS (MÊS): ${formatBRL(totais.totalDespesas)}`),
-        mdButton({ variant: 'filled', label: 'Nova Despesa', icon: 'add', onClick: () => abrirFormDespesa() })
-      )
-    ),
-    dataTable({
-      columns: [
-        { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel) },
-        { key: 'data', label: 'Data', render: (r) => formatDate(r.data) },
-        { key: 'descricao', label: 'Descrição do Gasto' },
-        { key: 'categoria', label: 'Categoria' },
-        { key: 'formaPagamento', label: 'Forma de Pagamento' },
-        { key: 'valor', label: 'Valor (R$)', align: 'num', render: (r) => formatBRL(r.valor) },
-        { key: 'status', label: 'Status', render: (r) => badge(r.status) },
-        { key: 'mesRef', label: 'Mês Ref.', render: (r) => `${monthName(r.mesRef)}/${r.anoRef}` }
-      ],
-      rows: despesasFiltradas,
-      extraActions: [
-        {
-          icon: 'check_circle',
-          label: 'Marcar como Pago',
-          isVisible: (d) => !d.origem && d.status !== 'Pago',
-          onClick: (d) => {
-            setState((prev) => ({
-              ...prev,
-              despesas: prev.despesas.map((item) => (item.id === d.id ? { ...item, status: 'Pago' } : item))
-            }));
-            toast(`"${d.descricao}" marcada como Pago.`);
-          }
-        }
-      ],
-      onEdit: (d) => {
-        if (d.origem === 'cartao') {
-          window.location.hash = '#cartao';
-          toast('Parcela vinculada ao Cartão de Crédito. Edite na aba Cartão.');
-          return;
-        }
-        if (d.origem === 'divida') {
-          window.location.hash = '#dividas';
-          toast('Parcela vinculada a Dívidas Ativas. Edite na aba Dívidas.');
-          return;
-        }
-        abrirFormDespesa(d);
-      },
-      onDelete: async (d) => {
-        if (d.origem === 'cartao') {
-          toast('Parcela gerada pelo Cartão de Crédito. Exclua o lançamento na aba Cartão.', 'error');
-          return;
-        }
-        if (d.origem === 'divida') {
-          toast('Parcela gerada por Dívidas Ativas. Exclua ou quite na aba Dívidas.', 'error');
-          return;
-        }
-        const ok = await confirmDialog('Excluir Despesa', `Deseja excluir "${d.descricao}" (${formatBRL(d.valor)})?`, 'Excluir');
-        if (!ok) return;
-        const snapshot = state.despesas;
-        setState((prev) => ({
-          ...prev,
-          despesas: prev.despesas.filter((item) => item.id !== d.id)
-        }));
-        toast('Despesa excluída.', {
-          actionLabel: 'Desfazer',
-          onAction: () => {
-            setState((prev) => ({ ...prev, despesas: snapshot }));
-            toast('Exclusão desfeita.');
-          }
-        });
-      }
-    })
-  );
-
-  container.append(toolbarSection, receitasSection, despesasSection);
+  renderTables();
+  container.append(toolbarSection, tablesWrap);
 }

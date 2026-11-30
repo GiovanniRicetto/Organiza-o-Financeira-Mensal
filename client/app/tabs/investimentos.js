@@ -2,7 +2,7 @@ import { formatBRL, formatPct } from '../format.js';
 import { RESPONSAVEIS, CLASSES_ATIVO } from '../schema.js';
 import { investimentosCalc, investimentosPorResponsavel, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
-import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, moneySpan } from '../ui.js';
+import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, toastUndo, moneySpan } from '../ui.js';
 import { renderDoughnutChart } from '../charts.js';
 
 export function render(container, { state, filters, setState }) {
@@ -80,11 +80,12 @@ export function render(container, { state, filters, setState }) {
       onDelete: async (inv) => {
         const ok = await confirmDialog('Excluir Ativo', `Deseja excluir "${inv.ativo}"?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.investimentos;
         setState((prev) => ({
           ...prev,
           investimentos: prev.investimentos.filter((item) => item.id !== inv.id)
         }));
-        toast('Ativo excluído.');
+        toastUndo('Ativo excluído.', () => setState((prev) => ({ ...prev, investimentos: snapshot })), 'Exclusão desfeita.');
       }
     })
   );

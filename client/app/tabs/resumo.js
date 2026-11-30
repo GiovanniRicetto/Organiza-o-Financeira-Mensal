@@ -1,19 +1,39 @@
 import { formatBRL, formatPct, monthName } from '../format.js';
-import { gastosPorCategoria, kpis, comparativoPorPessoa } from '../calc.js';
+import { gastosPorCategoria, kpis, comparativoPorPessoa, rateioCasal } from '../calc.js';
 import { h, icon, dataTable, progressBar, moneySpan } from '../ui.js';
 import { renderDoughnutChart, renderGroupedBarChart, getThemeColors } from '../charts.js';
 
 export function render(container, { state, filters, setState, today }) {
   const k = kpis(state, filters, today);
-  const catResumo = gastosPorCategoria(state, filters);
-  const comp = comparativoPorPessoa(state, filters);
+  const catResumo = gastosPorCategoria(state, filters, today);
+  const comp = comparativoPorPessoa(state, filters, today);
+  const rateio = rateioCasal(state, filters, today);
   const mesLabel = monthName(filters.mes).toUpperCase();
+  const cx = k.detalhesCaixa;
 
-  // 1. 6 Cards KPI (grade 3x2) com ícones MD3
+  // 1. 6 Cards KPI (grade 3x2) com ícones MD3 e detalhe Realizado vs Pendente
   const kpiCards = [
-    { label: `TOTAL RECEITAS (${mesLabel})`, value: k.totalReceitas, colored: false, iconName: 'payments' },
-    { label: `TOTAL GASTOS (${mesLabel})`, value: k.totalGastos, colored: false, iconName: 'shopping_cart' },
-    { label: `SALDO LÍQUIDO (${mesLabel})`, value: k.saldoLiquido, colored: true, iconName: 'account_balance_wallet' },
+    {
+      label: `TOTAL RECEITAS (${mesLabel})`,
+      value: k.totalReceitas,
+      colored: false,
+      iconName: 'payments',
+      sub: `Recebido: ${formatBRL(cx.receitasRecebidas)} · Pendente: ${formatBRL(cx.receitasPendentes)}`
+    },
+    {
+      label: `TOTAL GASTOS (${mesLabel})`,
+      value: k.totalGastos,
+      colored: false,
+      iconName: 'shopping_cart',
+      sub: `Pago: ${formatBRL(cx.gastosPagos)} · A pagar: ${formatBRL(cx.gastosPendentes + cx.gastosAtrasados)}`
+    },
+    {
+      label: `SALDO LÍQUIDO (${mesLabel})`,
+      value: k.saldoLiquido,
+      colored: true,
+      iconName: 'account_balance_wallet',
+      sub: `Realizado em caixa: ${formatBRL(cx.saldoRealizado)}`
+    },
     { label: 'FATURA TOTAL CARTÕES', value: k.faturaCartoes, colored: false, iconName: 'credit_card' },
     { label: 'SALDO DEVEDOR DÍVIDAS', value: k.saldoDevedorDividas, colored: false, iconName: 'money_off' },
     { label: 'PATRIMÔNIO INVESTIDO', value: k.patrimonioInvestido, colored: true, iconName: 'savings' }
@@ -31,7 +51,8 @@ export function render(container, { state, filters, setState, today }) {
           'div',
           { className: 'kpi-content' },
           h('div', { className: 'kpi-label' }, card.label),
-          h('div', { className: 'kpi-value' }, moneySpan(card.value, { colored: card.colored }))
+          h('div', { className: 'kpi-value' }, moneySpan(card.value, { colored: card.colored })),
+          card.sub ? h('div', { className: 'kpi-sub' }, card.sub) : null
         )
       )
     )
@@ -95,6 +116,15 @@ export function render(container, { state, filters, setState, today }) {
     totalRow: catResumo.total
   });
 
+  const budgetWarning =
+    k.totalReceitas > 0 && catResumo.total.teto > k.totalReceitas
+      ? h(
+          'div',
+          { className: 'budget-alert-banner' },
+          `Atenção: a soma dos tetos (${formatBRL(catResumo.total.teto)}) excede a receita do mês (${formatBRL(k.totalReceitas)}) em ${formatBRL(catResumo.total.teto - k.totalReceitas)}.`
+        )
+      : null;
+
   const catSection = h(
     'section',
     { className: 'section-card' },
@@ -105,9 +135,10 @@ export function render(container, { state, filters, setState, today }) {
         'div',
         null,
         h('h2', { className: 'section-title' }, 'RESUMO DE GASTOS POR CATEGORIA'),
-        h('p', { className: 'section-subtitle' }, 'Consolida gastos do mês/ano filtrado, parcelas de Cartão e Dívidas do período (sem duplicar Cartão de Crédito) e Provisões "Guardando".')
+        h('p', { className: 'section-subtitle' }, 'Consolida gastos do mês/ano filtrado, parcelas de Cartão e Dívidas do período, Assinaturas Ativas (sem duplicar) e Provisões "Guardando".')
       )
     ),
+    budgetWarning,
     catTable
   );
 
@@ -143,7 +174,37 @@ export function render(container, { state, filters, setState, today }) {
         h('p', { className: 'section-subtitle' }, 'Compara Ana, Giovanni e Conjunto no mês e ano selecionados.')
       )
     ),
-    compTable
+    compTable,
+    rateio.despesaConjuntaLiquida > 0
+      ? h(
+          'div',
+          { className: 'rateio-grid' },
+          h(
+            'div',
+            { className: 'rateio-box' },
+            h('p', { className: 'rateio-box-title' }, `Rateio 50% / 50% (Conjunto líquido: ${formatBRL(rateio.despesaConjuntaLiquida)})`),
+            h('p', { className: 'rateio-box-line' }, h('span', null, 'Ana (50,0%)'), h('strong', null, formatBRL(rateio.igualitario.ana))),
+            h('p', { className: 'rateio-box-line' }, h('span', null, 'Giovanni (50,0%)'), h('strong', null, formatBRL(rateio.igualitario.giovanni)))
+          ),
+          h(
+            'div',
+            { className: 'rateio-box' },
+            h('p', { className: 'rateio-box-title' }, 'Rateio Proporcional à Renda do Mês'),
+            h(
+              'p',
+              { className: 'rateio-box-line' },
+              h('span', null, `Ana (${formatPct(rateio.proporcional.pctAna, 1)})`),
+              h('strong', null, formatBRL(rateio.proporcional.ana))
+            ),
+            h(
+              'p',
+              { className: 'rateio-box-line' },
+              h('span', null, `Giovanni (${formatPct(rateio.proporcional.pctGiovanni, 1)})`),
+              h('strong', null, formatBRL(rateio.proporcional.giovanni))
+            )
+          )
+        )
+      : null
   );
 
   // 4. Gráficos

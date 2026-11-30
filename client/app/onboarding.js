@@ -41,28 +41,28 @@ export const HELP_STEPS = [
     id: 'cartao',
     tab: 'cartao',
     icon: 'credit_card',
-    title: '5. Cartões de Crédito e Parcelas',
-    summary: 'Controle limite disponível, fatura atual e compras parceladas.',
+    title: '5. Cartões de Crédito, Fechamento e Parcelas',
+    summary: 'Controle limite disponível, fatura por dia de fechamento e compras parceladas.',
     detail:
-      'Cadastre primeiro seus cartões em + Novo Cartão. Ao virar o mês, clique em "Avançar Mês das Parcelas" para somar +1 nas compras ativas e quitar automaticamente as compras À Vista ou finalizadas.'
+      'Cadastre seus cartões informando o Dia de Fechamento: compras feitas no dia do fechamento ou após caem automaticamente na fatura do mês seguinte. Ao virar o mês, use "Avançar Mês das Parcelas" sem perder o histórico dos meses passados.'
   },
   {
     id: 'dividas-invest-plan',
-    tab: 'dividas',
-    icon: 'account_balance',
-    title: '6. Dívidas, Investimentos e Planejamento',
-    summary: 'Monitore saldo devedor, rentabilidade e provisões para gastos anuais.',
+    tab: 'planejamento',
+    icon: 'event_note',
+    title: '6. Planejamento 2.0, Assinaturas e Provisões',
+    summary: 'Compare sua renda com os tetos, acompanhe assinaturas automáticas e provisões anuais.',
     detail:
-      'Em Dívidas Ativas, o saldo devedor é calculado por Valor Presente conforme juros e parcelas restantes. Em Investimentos, acompanhe rendimento e alocação. Em Planejamento, provisões "Guardando" integram o Resumo automaticamente.'
+      'Em Planejamento, veja se os tetos cabem na renda do mês, acompanhe o aporte mensal sugerido para cada provisão anual e cadastre assinaturas recorrentes (que entram automaticamente no orçamento, evitando duplicidade caso já constem na fatura).'
   },
   {
     id: 'metas-backup',
     tab: 'metas',
     icon: 'flag',
-    title: '7. Metas, Patrimônio e Backup JSON',
-    summary: 'Acompanhe sua evolução patrimonial e exporte backups entre dispositivos.',
+    title: '7. Metas, Patrimônio e Sincronização',
+    summary: 'Acompanhe sua evolução patrimonial, aporte mensal nas metas e backup JSON.',
     detail:
-      'Em Metas e Patrimônio, clique em "Registrar Snapshot do Mês Atual" para salvar a foto mensal de investimentos e dívidas. Como os dados ficam no navegador deste dispositivo, use "Exportar JSON" e "Importar JSON" no topo para fazer backup ou sincronizar entre celular e PC.'
+      'Em Metas e Patrimônio, acompanhe quanto guardar por mês até o prazo e registre o snapshot mensal. Seus dados sincronizam automaticamente com o banco na nuvem (quando configurado) com proteção contra conflitos entre dispositivos, além de suportar Exportar/Importar JSON.'
   }
 ];
 

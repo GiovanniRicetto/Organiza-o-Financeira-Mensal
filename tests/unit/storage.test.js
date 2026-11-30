@@ -100,6 +100,10 @@ describe('storage.js', () => {
     badLancamento.lancamentos[0].parcelaAtual = 99;
     assert.equal(validateImport(badLancamento).ok, false);
 
+    const orphanLancamento = createSeed();
+    orphanLancamento.lancamentos[0].cartaoId = 'card-inexistente';
+    assert.equal(validateImport(orphanLancamento).ok, false);
+
     const badDivida = createSeed();
     badDivida.dividas[0].parcelasPagas = 999;
     assert.equal(validateImport(badDivida).ok, false);

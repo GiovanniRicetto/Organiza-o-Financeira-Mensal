@@ -104,6 +104,7 @@ describe('app.js integration & security', () => {
 
     const bundle = await agent.get('/build/app.js');
     assert.equal(bundle.status, 200);
+    assert.equal(bundle.headers['cache-control'], 'private, no-cache');
     assert.doesNotMatch(bundle.text, /Salário Principal \(Empresa\)/);
     assert.doesNotMatch(bundle.text, /Tesouro Selic 2029/);
     assert.doesNotMatch(bundle.text, /Smartphone Samsung S23/);
@@ -172,6 +173,12 @@ describe('app.js integration & security', () => {
       .set('Referer', 'https://evil.com/phish')
       .send({ username: 'ZappaRicetto', password: '26062026' });
     assert.equal(badReferer.status, 403);
+
+    const crossSite = await request(app)
+      .post('/api/auth/login')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .send({ username: 'ZappaRicetto', password: '26062026' });
+    assert.equal(crossSite.status, 403);
 
     const missingFields = await request(app)
       .post('/api/auth/login')
@@ -277,6 +284,22 @@ describe('app.js integration & security', () => {
         const rec = rows.get(values[0]);
         return rec ? [rec] : [];
       }
+      if (q.includes('INSERT INTO ofm_app_state') && q.includes('DO NOTHING')) {
+        const [mode, jsonStr] = values;
+        if (rows.has(mode)) return [];
+        const updatedAt = new Date('2026-11-29T23:10:00Z');
+        rows.set(mode, { state_json: JSON.parse(jsonStr), version: 1, updated_at: updatedAt });
+        return [{ version: 1, updated_at: updatedAt }];
+      }
+      if (q.includes('UPDATE ofm_app_state')) {
+        const [jsonStr, mode, expectedVersion] = values;
+        const prev = rows.get(mode);
+        if (!prev || prev.version !== expectedVersion) return [];
+        const nextVer = prev.version + 1;
+        const updatedAt = new Date('2026-11-29T23:10:00Z');
+        rows.set(mode, { state_json: JSON.parse(jsonStr), version: nextVer, updated_at: updatedAt });
+        return [{ version: nextVer, updated_at: updatedAt }];
+      }
       if (q.includes('INSERT INTO ofm_app_state')) {
         const [mode, jsonStr] = values;
         const nextVer = (rows.get(mode)?.version || 0) + 1;
@@ -317,5 +340,14 @@ describe('app.js integration & security', () => {
     assert.equal(rGet.body.configured, true);
     assert.equal(rGet.body.storage, 'postgres');
     assert.equal(rGet.body.state.despesas.length, 92);
+
+    // Optimistic locking via HTTP PUT /api/state
+    const rConflict = await agent.put('/api/state').send({ state: seed, expectedVersion: 999 });
+    assert.equal(rConflict.status, 409);
+    assert.equal(rConflict.body.conflict, true);
+
+    const rOkLock = await agent.put('/api/state').send({ state: seed, expectedVersion: 1 });
+    assert.equal(rOkLock.status, 200);
+    assert.equal(rOkLock.body.version, 2);
   });
 });

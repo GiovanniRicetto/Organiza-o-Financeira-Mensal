@@ -50,6 +50,10 @@ describe('format.js', () => {
     assert.equal(todayISO(new Date(2026, 10, 29)), '2026-11-29');
 
     assert.deepEqual(parseISODateParts('2026-11-29'), { ano: 2026, mes: 11, dia: 29 });
+    assert.deepEqual(parseISODateParts('2024-02-29'), { ano: 2024, mes: 2, dia: 29 });
+    assert.equal(parseISODateParts('2025-02-29'), null);
+    assert.equal(parseISODateParts('2026-02-31'), null);
+    assert.equal(parseISODateParts('2026-04-31'), null);
     assert.equal(parseISODateParts('2026-13-01'), null);
     assert.equal(parseISODateParts('2026-00-10'), null);
     assert.equal(parseISODateParts('2026-05-32'), null);

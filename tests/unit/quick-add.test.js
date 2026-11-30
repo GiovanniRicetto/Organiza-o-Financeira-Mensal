@@ -104,6 +104,14 @@ describe('quick-add.js', () => {
 
     // Garante que registros gerados pelo fluxo rápido passam na validação estrita de importação
     const state = createEmptyState();
+    state.cartoes.push({
+      id: 'card-xp',
+      nome: 'XP Visa Infinite',
+      limite: 10000,
+      diaFechamento: 5,
+      diaVencimento: 12,
+      responsavel: 'Conjunto'
+    });
     state.despesas.push(
       buildQuickDespesa({
         descricao: 'Mercado',

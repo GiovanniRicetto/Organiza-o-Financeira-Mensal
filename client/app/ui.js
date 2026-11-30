@@ -76,10 +76,14 @@ const BADGE_CLASSES = {
   'Concluída': 'badge-ok',
   'Quitada': 'badge-neutral',
   'Futura': 'badge-neutral',
+  'Inativa': 'badge-neutral',
   'Ativa': 'badge-info',
   'À Vista': 'badge-info',
   'Guardando': 'badge-info',
   'Em Andamento': 'badge-info',
+  'Projetada': 'badge-info',
+  'Já na fatura': 'badge-ok',
+  'Já lançada': 'badge-ok',
   'Pendente': 'badge-warn',
   'Pausada': 'badge-warn',
   'Atrasado': 'badge-danger',
@@ -662,4 +666,17 @@ export function toast(message, typeOrOptions = 'info') {
   setTimeout(() => {
     el.remove();
   }, duration);
+}
+
+/**
+ * Exibe toast de exclusão/alteração com botão Desfazer padronizado.
+ */
+export function toastUndo(message, onUndo, undoMessage = 'Ação desfeita.') {
+  toast(message, {
+    actionLabel: 'Desfazer',
+    onAction: () => {
+      onUndo();
+      toast(undoMessage);
+    }
+  });
 }

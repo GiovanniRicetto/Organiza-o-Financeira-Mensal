@@ -161,7 +161,7 @@ export function validateImport(obj) {
     const anoRef = d.anoRef !== undefined ? d.anoRef : parts.ano;
     if (!isIntInRange(mesRef, 1, 12)) { errs.push(`${ctx}.mesRef inválido`); return null; }
     if (!isIntInRange(anoRef, 1900, 2100)) { errs.push(`${ctx}.anoRef inválido`); return null; }
-    return {
+    const item = {
       id: cleanStr(d.id) || generateId('desp'),
       responsavel: d.responsavel,
       data: d.data.trim(),
@@ -173,6 +173,9 @@ export function validateImport(obj) {
       mesRef,
       anoRef
     };
+    const assId = cleanStr(d.assinaturaId);
+    if (assId) item.assinaturaId = assId;
+    return item;
   });
 
   const cartoes = validateArray(obj.cartoes, 'cartoes', errors, (c, ctx, errs) => {
@@ -192,19 +195,21 @@ export function validateImport(obj) {
     };
   });
 
+  const cartaoIds = new Set(cartoes.map((c) => c.id));
+
   const lancamentos = validateArray(obj.lancamentos, 'lancamentos', errors, (l, ctx, errs) => {
     if (!isValidISODate(l.data)) { errs.push(`${ctx}.data inválida`); return null; }
     const desc = cleanStr(l.descricao);
     if (!desc) { errs.push(`${ctx}.descricao obrigatória`); return null; }
     const cartaoId = cleanStr(l.cartaoId);
-    if (!cartaoId) { errs.push(`${ctx}.cartaoId obrigatório`); return null; }
+    if (!cartaoId || !cartaoIds.has(cartaoId)) { errs.push(`${ctx}.cartaoId inválido ou inexistente`); return null; }
     if (!inEnum(l.categoria, CATEGORIAS)) { errs.push(`${ctx}.categoria inválida`); return null; }
     if (!isIntInRange(l.totalParcelas, 1, 120)) { errs.push(`${ctx}.totalParcelas inválido`); return null; }
     if (!isIntInRange(l.parcelaAtual, 1, l.totalParcelas)) { errs.push(`${ctx}.parcelaAtual inválido`); return null; }
     if (!isNonNegNumber(l.valorParcela)) { errs.push(`${ctx}.valorParcela inválido`); return null; }
     if (!inEnum(l.status, STATUS_LANCAMENTO)) { errs.push(`${ctx}.status inválido`); return null; }
     if (!inEnum(l.responsavel, RESPONSAVEIS)) { errs.push(`${ctx}.responsavel inválido`); return null; }
-    return {
+    const item = {
       id: cleanStr(l.id) || generateId('lanc'),
       data: l.data.trim(),
       descricao: desc,
@@ -216,6 +221,9 @@ export function validateImport(obj) {
       status: l.status,
       responsavel: l.responsavel
     };
+    const assId = cleanStr(l.assinaturaId);
+    if (assId) item.assinaturaId = assId;
+    return item;
   });
 
   const dividas = validateArray(obj.dividas, 'dividas', errors, (d, ctx, errs) => {
@@ -293,15 +301,26 @@ export function validateImport(obj) {
     };
   });
 
+  const LEGACY_ASSINATURA_CAT = {
+    'Lazer & Streaming': 'Lazer & Estilo de Vida',
+    'Produtividade': 'Outros'
+  };
+  const LEGACY_ASSINATURA_PAG = {
+    'Débito Automático': 'Débito',
+    'Cartão': 'Cartão de Crédito'
+  };
+
   const assinaturas = validateArray(obj.assinaturas, 'assinaturas', errors, (a, ctx, errs) => {
     const servico = cleanStr(a.servico);
-    const categoria = cleanStr(a.categoria);
-    const formaPagamento = cleanStr(a.formaPagamento);
+    const rawCat = cleanStr(a.categoria);
+    const rawPag = cleanStr(a.formaPagamento);
+    const categoria = LEGACY_ASSINATURA_CAT[rawCat] || rawCat;
+    const formaPagamento = LEGACY_ASSINATURA_PAG[rawPag] || rawPag;
     if (!servico) { errs.push(`${ctx}.servico obrigatório`); return null; }
-    if (!categoria) { errs.push(`${ctx}.categoria obrigatória`); return null; }
+    if (!inEnum(categoria, CATEGORIAS)) { errs.push(`${ctx}.categoria inválida`); return null; }
     if (!inEnum(a.periodicidade, PERIODICIDADES_ASSINATURA)) { errs.push(`${ctx}.periodicidade inválida`); return null; }
     if (!isNonNegNumber(a.valor)) { errs.push(`${ctx}.valor inválido`); return null; }
-    if (!formaPagamento) { errs.push(`${ctx}.formaPagamento obrigatória`); return null; }
+    if (!inEnum(formaPagamento, FORMAS_PAGAMENTO)) { errs.push(`${ctx}.formaPagamento inválida`); return null; }
     if (!isIntInRange(a.diaCobranca, 1, 31)) { errs.push(`${ctx}.diaCobranca inválido`); return null; }
     if (!inEnum(a.status, STATUS_ASSINATURA)) { errs.push(`${ctx}.status inválido`); return null; }
     if (!inEnum(a.responsavel, RESPONSAVEIS)) { errs.push(`${ctx}.responsavel inválido`); return null; }

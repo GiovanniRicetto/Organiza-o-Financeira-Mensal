@@ -21,6 +21,28 @@ function createMockSql() {
       return existing ? [existing] : [];
     }
 
+    if (query.startsWith('INSERT INTO ofm_app_state') && query.includes('ON CONFLICT (app_mode) DO NOTHING')) {
+      const [mode, payload] = values;
+      if (rows.has(mode)) {
+        return [];
+      }
+      const now = new Date('2026-11-30T02:00:00.000Z');
+      rows.set(mode, { state_json: JSON.parse(payload), version: 1, updated_at: now });
+      return [{ version: 1, updated_at: now }];
+    }
+
+    if (query.startsWith('UPDATE ofm_app_state')) {
+      const [payload, mode, expectedVersion] = values;
+      const prev = rows.get(mode);
+      if (!prev || prev.version !== expectedVersion) {
+        return [];
+      }
+      const nextVersion = prev.version + 1;
+      const now = new Date('2026-11-30T02:00:00.000Z');
+      rows.set(mode, { state_json: JSON.parse(payload), version: nextVersion, updated_at: now });
+      return [{ version: nextVersion, updated_at: now }];
+    }
+
     if (query.startsWith('INSERT INTO ofm_app_state')) {
       const [mode, payload] = values;
       const prev = rows.get(mode);
@@ -76,6 +98,16 @@ describe('db.js', () => {
     const loaded = await db.getState('production');
     assert.equal(loaded.version, 2);
     assert.equal(loaded.state.tetos.Moradia, 3000);
+
+    // Optimistic locking: expectedVersion correta avança para 3; desatualizada retorna conflito
+    const okLock = await db.saveState('production', prodState, { expectedVersion: 2 });
+    assert.equal(okLock.ok, true);
+    assert.equal(okLock.version, 3);
+
+    const conflictLock = await db.saveState('production', prodState, { expectedVersion: 2 });
+    assert.equal(conflictLock.ok, false);
+    assert.equal(conflictLock.conflict, true);
+    assert.equal(conflictLock.current.version, 3);
   });
 
   it('rejeita appMode inválido para evitar acesso indevido', async () => {

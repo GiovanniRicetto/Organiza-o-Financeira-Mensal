@@ -66,10 +66,10 @@ export function createSeed() {
       { id: 'prov-5', descricao: 'Matrícula e Material Escolar', mesPrevisto: 1, valorAnual: 1500, valorReservado: 1500, status: 'Pago', responsavel: 'Ana' }
     ],
     assinaturas: [
-      { id: 'ass-1', servico: 'Netflix Premium', categoria: 'Lazer & Streaming', periodicidade: 'Mensal', valor: 55.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 15, status: 'Ativa', responsavel: 'Conjunto' },
-      { id: 'ass-2', servico: 'Spotify Família', categoria: 'Lazer & Streaming', periodicidade: 'Mensal', valor: 34.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 10, status: 'Ativa', responsavel: 'Conjunto' },
-      { id: 'ass-3', servico: 'Academia Smart Fit', categoria: 'Saúde & Cuidados', periodicidade: 'Mensal', valor: 119.90, formaPagamento: 'Débito Automático', diaCobranca: 1, status: 'Ativa', responsavel: 'Ana' },
-      { id: 'ass-4', servico: 'Google One / Armazenamento', categoria: 'Produtividade', periodicidade: 'Mensal', valor: 38.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 20, status: 'Ativa', responsavel: 'Conjunto' },
+      { id: 'ass-1', servico: 'Netflix Premium', categoria: 'Lazer & Estilo de Vida', periodicidade: 'Mensal', valor: 55.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 15, status: 'Ativa', responsavel: 'Conjunto' },
+      { id: 'ass-2', servico: 'Spotify Família', categoria: 'Lazer & Estilo de Vida', periodicidade: 'Mensal', valor: 34.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 10, status: 'Ativa', responsavel: 'Conjunto' },
+      { id: 'ass-3', servico: 'Academia Smart Fit', categoria: 'Saúde & Cuidados', periodicidade: 'Mensal', valor: 119.90, formaPagamento: 'Débito', diaCobranca: 1, status: 'Ativa', responsavel: 'Ana' },
+      { id: 'ass-4', servico: 'Google One / Armazenamento', categoria: 'Outros', periodicidade: 'Mensal', valor: 38.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 20, status: 'Ativa', responsavel: 'Conjunto' },
       { id: 'ass-5', servico: 'Clube do Livro / Assinatura', categoria: 'Lazer & Estilo de Vida', periodicidade: 'Mensal', valor: 69.90, formaPagamento: 'Cartão de Crédito', diaCobranca: 5, status: 'Cancelar', responsavel: 'Giovanni' }
     ],
     metas: [

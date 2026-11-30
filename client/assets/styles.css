@@ -456,6 +456,60 @@ md-tabs {
   color: var(--md-sys-color-on-surface);
 }
 
+.kpi-sub {
+  margin-top: 0.25rem;
+  font-size: 0.74rem;
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1.35;
+}
+
+.tab-tables-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.budget-alert-banner {
+  padding: 0.65rem 0.9rem;
+  border-radius: 10px;
+  background: var(--badge-warn-bg);
+  color: var(--badge-warn-fg);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.rateio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.rateio-box {
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.rateio-box-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--md-sys-color-primary);
+}
+
+.rateio-box-line {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--md-sys-color-on-surface);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 /* MD3 Data Tables */
 .table-wrap {
   width: 100%;
@@ -1101,7 +1155,8 @@ md-dialog.help-dialog {
     font-size: 0.78rem;
   }
 
-  .kpi-grid {
+  .kpi-grid,
+  .rateio-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

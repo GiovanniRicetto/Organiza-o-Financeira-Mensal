@@ -2,7 +2,7 @@ import { formatBRL, formatDate, formatPct, monthName, todayISO } from '../format
 import { RESPONSAVEIS, STATUS_DIVIDA } from '../schema.js';
 import { resumoDividas, dividasPorResponsavel, dividaNoPeriodo, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
-import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
+import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, toastUndo } from '../ui.js';
 
 export function render(container, { state, filters, setState, today }) {
   const resumo = resumoDividas(state, filters.visao, filters, today);
@@ -145,11 +145,12 @@ export function render(container, { state, filters, setState, today }) {
       onDelete: async (d) => {
         const ok = await confirmDialog('Excluir Dívida', `Deseja excluir "${d.credor} — ${d.tipo}"?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.dividas;
         setState((prev) => ({
           ...prev,
           dividas: prev.dividas.filter((item) => item.id !== d.id)
         }));
-        toast('Dívida excluída.');
+        toastUndo('Dívida excluída.', () => setState((prev) => ({ ...prev, dividas: snapshot })), 'Exclusão desfeita.');
       }
     })
   );

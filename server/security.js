@@ -71,10 +71,14 @@ export function createLoginLimiter(customOptions = {}) {
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
- * Verifica que requisições mutáveis têm Origin (ou Referer) compatível com Host (proteção CSRF).
+ * Verifica que requisições mutáveis têm Sec-Fetch-Site e Origin/Referer compatíveis com Host (proteção CSRF).
  */
 export function checkOrigin(req, res, next) {
   if (STATE_CHANGING_METHODS.has(req.method)) {
+    const secFetchSite = req.get('sec-fetch-site');
+    if (secFetchSite && secFetchSite !== 'same-origin') {
+      return res.status(403).json({ error: 'Origem da requisição não autorizada.' });
+    }
     const host = req.get('host');
     const source = req.get('origin') || req.get('referer');
     if (source && host) {

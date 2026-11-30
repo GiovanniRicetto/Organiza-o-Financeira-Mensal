@@ -82,8 +82,10 @@ export function startApp({
   const fabBackdrop = document.getElementById('fab-backdrop');
 
   let cloudEnabled = false;
+  let cloudVersion = null;
   let syncTimer = null;
   let localDirty = false;
+  let resolvingConflict = false;
   const pendingSyncKey = `${dataKey}:pendingSync`;
 
   function hasPendingSync() {
@@ -127,7 +129,7 @@ export function startApp({
     );
   }
 
-  async function pushCloudState(snapshot, { keepalive = false } = {}) {
+  async function pushCloudState(snapshot, { keepalive = false, expectedVersion = cloudVersion } = {}) {
     if (!cloudEnabled) return;
     setPendingSync(true);
     setStoragePill('Banco: Sincronizando...');
@@ -135,11 +137,46 @@ export function startApp({
       const res = await fetch('/api/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(snapshot),
+        body: JSON.stringify({ state: snapshot, expectedVersion }),
         keepalive
       });
       if (res.status === 401) {
         window.location.assign('/login');
+        return;
+      }
+      if (res.status === 409) {
+        const conflictData = await res.json().catch(() => ({}));
+        setStoragePill('Banco: Conflito de versão');
+        if (!keepalive && !resolvingConflict && conflictData.current?.state) {
+          resolvingConflict = true;
+          try {
+            const useCloud = await confirmDialog(
+              'Atualização em Outro Dispositivo',
+              'Os dados na nuvem foram modificados em outro dispositivo desde o último carregamento. Deseja carregar a versão mais recente da nuvem? (Cancelar manterá e sobrescreverá com os dados deste dispositivo.)',
+              'Carregar da Nuvem'
+            );
+            if (useCloud) {
+              const validated = validateImport(conflictData.current.state);
+              if (validated.ok) {
+                state = validated.state;
+                cloudVersion = conflictData.current.version ?? null;
+                localDirty = false;
+                setPendingSync(false);
+                saveState(state, undefined, dataKey);
+                renderCurrentTab();
+                setStoragePill('Banco: Atualizado da nuvem');
+                toast('Dados atualizados com a versão mais recente da nuvem.');
+                return;
+              }
+            } else {
+              cloudVersion = conflictData.current.version ?? null;
+              await pushCloudState(state, { expectedVersion: cloudVersion });
+              return;
+            }
+          } finally {
+            resolvingConflict = false;
+          }
+        }
         return;
       }
       if (!res.ok) {
@@ -149,6 +186,11 @@ export function startApp({
         }
         return;
       }
+      const savedData = await res.json().catch(() => ({}));
+      if (Number.isInteger(savedData.version)) {
+        cloudVersion = savedData.version;
+      }
+      localDirty = false;
       setPendingSync(false);
       const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       setStoragePill(`Banco: Postgres (${nowStr})`);
@@ -186,10 +228,11 @@ export function startApp({
       }
 
       cloudEnabled = true;
+      cloudVersion = Number.isInteger(data.version) ? data.version : 0;
       setStoragePill('Banco: Vercel Postgres');
 
       if (localDirty || hasPendingSync()) {
-        await pushCloudState(state);
+        await pushCloudState(state, { expectedVersion: cloudVersion });
         return;
       }
 
@@ -201,12 +244,35 @@ export function startApp({
           renderCurrentTab();
         }
       } else if (hasAnyUserData(state) || isTest) {
-        await pushCloudState(state);
+        await pushCloudState(state, { expectedVersion: 0 });
       }
     } catch {
       setStoragePill('Armazenamento: Local (offline)');
     }
   }
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !cloudEnabled || localDirty || hasPendingSync() || syncTimer) {
+      return;
+    }
+    try {
+      const res = await fetch('/api/state');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.configured && data.state && Number.isInteger(data.version) && data.version !== cloudVersion) {
+        const validated = validateImport(data.state);
+        if (validated.ok) {
+          state = validated.state;
+          cloudVersion = data.version;
+          saveState(state, undefined, dataKey);
+          renderCurrentTab();
+          setStoragePill('Banco: Sincronizado');
+        }
+      }
+    } catch {
+      // ignora falha momentânea de rede
+    }
+  });
 
   window.addEventListener('pagehide', () => {
     if (syncTimer) {

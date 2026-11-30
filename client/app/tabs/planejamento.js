@@ -11,14 +11,18 @@ import {
   resumoProvisoes,
   resumoAssinaturas,
   planejamentoPorResponsavel,
+  planejamentoOrcamento,
+  diagnosticoAssinaturasPeriodo,
   matchVisao
 } from '../calc.js';
 import { generateId } from '../storage.js';
-import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
+import { h, mdButton, dataTable, badge, progressBar, openForm, confirmDialog, toast, toastUndo, moneySpan } from '../ui.js';
 
-export function render(container, { state, filters, setState }) {
-  const prov = resumoProvisoes(state, filters.visao);
+export function render(container, { state, filters, setState, today }) {
+  const prov = resumoProvisoes(state, filters.visao, filters, today);
   const assins = resumoAssinaturas(state, filters.visao);
+  const assDiag = diagnosticoAssinaturasPeriodo(state, filters);
+  const orc = planejamentoOrcamento(state, filters, today);
   const consResp = planejamentoPorResponsavel(state);
   const mesAnoLabel = `${monthName(filters.mes)}/${filters.ano}`;
   const previstoNoMes = prov.rows
@@ -99,6 +103,38 @@ export function render(container, { state, filters, setState }) {
     }
   };
 
+  // Seção 0 — ORÇAMENTO MENSAL PLANEJADO (Alocação da Renda)
+  const secOrcamento = h(
+    'section',
+    { className: 'section-card' },
+    h(
+      'div',
+      { className: 'section-header' },
+      h(
+        'div',
+        null,
+        h('h2', { className: 'section-title' }, `ORÇAMENTO MENSAL PLANEJADO (${mesAnoLabel})`),
+        h('p', { className: 'section-subtitle' }, 'Compara a receita prevista com os tetos de categoria e compromissos mensais (dívidas, assinaturas, provisões e metas).')
+      )
+    ),
+    h(
+      'div',
+      { className: 'summary-pills' },
+      h('div', { className: 'summary-pill' }, 'Receita Prevista: ', h('strong', null, formatBRL(orc.receitaPrevista))),
+      h('div', { className: 'summary-pill' }, 'Soma dos Tetos: ', h('strong', null, formatBRL(orc.tetoTotal))),
+      h('div', { className: 'summary-pill' }, 'Saldo Livre dos Tetos: ', moneySpan(orc.saldoLivreTetos, { colored: true })),
+      h('div', { className: 'summary-pill' }, 'Compromissos (Dívidas + Assin. + Provisões + Metas): ', h('strong', null, formatBRL(orc.totalCompromissos))),
+      h('div', { className: 'summary-pill' }, 'Margem após Compromissos: ', moneySpan(orc.saldoLivreCompromissos, { colored: true }))
+    ),
+    orc.saldoLivreTetos < 0
+      ? h(
+          'div',
+          { className: 'budget-alert-banner' },
+          `Alerta de Planejamento: os tetos atuais (${formatBRL(orc.tetoTotal)}) superam a receita prevista (${formatBRL(orc.receitaPrevista)}) em ${formatBRL(Math.abs(orc.saldoLivreTetos))}. Ajuste os tetos na aba Resumo.`
+        )
+      : null
+  );
+
   // Tabela 1 — PROVISÃO PARA GASTOS ANUAIS
   const secProvisoes = h(
     'section',
@@ -122,8 +158,8 @@ export function render(container, { state, filters, setState }) {
       'div',
       { className: 'summary-pills' },
       h('div', { className: 'summary-pill' }, 'Soma Anual: ', h('strong', null, formatBRL(prov.totais.anual))),
-      h('div', { className: 'summary-pill' }, 'Provisão Mensal Total: ', h('strong', null, formatBRL(prov.totais.mensalTotal))),
-      h('div', { className: 'summary-pill' }, 'Provisão Mensal Ativa (Guardando): ', h('strong', null, formatBRL(prov.totais.mensalAtiva))),
+      h('div', { className: 'summary-pill' }, 'Provisão Mensal (1/12): ', h('strong', null, formatBRL(prov.totais.mensalAtiva))),
+      h('div', { className: 'summary-pill' }, 'Aporte Sugerido/mês (até venc.): ', h('strong', null, formatBRL(prov.totais.aporteSugeridoAtiva))),
       h('div', { className: 'summary-pill' }, 'Total Já Reservado: ', h('strong', null, formatBRL(prov.totais.reservado))),
       h('div', { className: 'summary-pill' }, `Previsto para ${mesAnoLabel}: `, h('strong', null, formatBRL(previstoNoMes)))
     ),
@@ -139,15 +175,16 @@ export function render(container, { state, filters, setState }) {
               : monthName(r.mesPrevisto),
           renderTotal: () => ''
         },
-        { key: 'valorAnual', label: 'Valor Anual Estimado (R$)', align: 'num', render: (r) => formatBRL(r.valorAnual) },
+        { key: 'valorAnual', label: 'Valor Anual (R$)', align: 'num', render: (r) => formatBRL(r.valorAnual) },
         {
-          key: 'provisaoMensal',
-          label: 'Provisão Mensal (R$)',
+          key: 'aporteSugerido',
+          label: 'Aporte Sugerido/mês',
           align: 'num',
-          render: (r) => formatBRL(r.provisaoMensal),
-          renderTotal: () => `${formatBRL(prov.totais.mensalAtiva)} (ativa)`
+          render: (r) => formatBRL(r.aporteSugerido),
+          renderTotal: () => formatBRL(prov.totais.aporteSugeridoAtiva)
         },
-        { key: 'valorReservado', label: 'Valor Já Reservado (R$)', align: 'num', render: (r) => formatBRL(r.valorReservado) },
+        { key: 'valorReservado', label: 'Reservado (R$)', align: 'num', render: (r) => formatBRL(r.valorReservado) },
+        { key: 'progresso', label: 'Progresso', align: 'num', render: (r) => progressBar(r.progresso), renderTotal: () => '' },
         { key: 'status', label: 'Status', render: (r) => badge(r.status), renderTotal: () => '' },
         { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel), renderTotal: () => '' }
       ],
@@ -156,15 +193,75 @@ export function render(container, { state, filters, setState }) {
         valorAnual: prov.totais.anual,
         valorReservado: prov.totais.reservado
       },
+      extraActions: [
+        {
+          icon: 'savings',
+          label: 'Guardar aporte sugerido do mês',
+          isVisible: (p) => p.status === 'Guardando' && p.aporteSugerido > 0,
+          onClick: (p) => {
+            const novoReservado = Math.min(
+              p.valorAnual,
+              Math.round((p.valorReservado + p.aporteSugerido) * 100) / 100
+            );
+            const novoStatus = novoReservado >= p.valorAnual ? 'Completo' : p.status;
+            setState((prev) => ({
+              ...prev,
+              provisoes: prev.provisoes.map((item) =>
+                item.id === p.id ? { ...item, valorReservado: novoReservado, status: novoStatus } : item
+              )
+            }));
+            toast(`Reserva de "${p.descricao}" atualizada para ${formatBRL(novoReservado)}.`);
+          }
+        },
+        {
+          icon: 'payments',
+          label: 'Marcar como Pago e gerar Despesa',
+          isVisible: (p) => p.status !== 'Pago',
+          onClick: async (p) => {
+            const ok = await confirmDialog(
+              'Pagar Provisão e Gerar Despesa',
+              `Marcar "${p.descricao}" como Pago e lançar despesa de ${formatBRL(p.valorAnual)} em ${mesAnoLabel}?`,
+              'Confirmar'
+            );
+            if (!ok) return;
+            const refAno = Number(filters.ano) || today.getFullYear();
+            const refMes = Number(filters.mes) || (today.getMonth() + 1);
+            const dataISO = `${refAno}-${String(refMes).padStart(2, '0')}-01`;
+            setState((prev) => ({
+              ...prev,
+              provisoes: prev.provisoes.map((item) =>
+                item.id === p.id ? { ...item, status: 'Pago', valorReservado: item.valorAnual } : item
+              ),
+              despesas: [
+                ...prev.despesas,
+                {
+                  id: generateId('desp'),
+                  responsavel: p.responsavel,
+                  data: dataISO,
+                  descricao: `${p.descricao} (Provisão Paga)`,
+                  categoria: 'Provisões e Reservas',
+                  formaPagamento: 'PIX',
+                  valor: p.valorAnual,
+                  status: 'Pago',
+                  mesRef: refMes,
+                  anoRef: refAno
+                }
+              ]
+            }));
+            toast(`Provisão "${p.descricao}" paga e lançada nas Despesas.`);
+          }
+        }
+      ],
       onEdit: (p) => abrirFormProvisao(p),
       onDelete: async (p) => {
         const ok = await confirmDialog('Excluir Provisão', `Deseja excluir "${p.descricao}"?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.provisoes;
         setState((prev) => ({
           ...prev,
           provisoes: prev.provisoes.filter((item) => item.id !== p.id)
         }));
-        toast('Provisão excluída.');
+        toastUndo('Provisão excluída.', () => setState((prev) => ({ ...prev, provisoes: snapshot })), 'Exclusão desfeita.');
       }
     })
   );
@@ -176,7 +273,12 @@ export function render(container, { state, filters, setState }) {
     h(
       'div',
       { className: 'section-header' },
-      h('h2', { className: 'section-title' }, 'GESTÃO DE ASSINATURAS RECORRENTES'),
+      h(
+        'div',
+        null,
+        h('h2', { className: 'section-title' }, 'GESTÃO DE ASSINATURAS RECORRENTES'),
+        h('p', { className: 'section-subtitle' }, `Assinaturas "Ativa" são projetadas automaticamente em ${mesAnoLabel}, exceto quando já detectadas na fatura ou despesas do mês.`)
+      ),
       h(
         'div',
         { className: 'section-actions' },
@@ -198,6 +300,19 @@ export function render(container, { state, filters, setState }) {
         { key: 'custoAnual', label: 'Custo Anual (R$)', align: 'num', render: (r) => formatBRL(r.custoAnual) },
         { key: 'formaPagamento', label: 'Forma de Pagamento / Cartão', renderTotal: () => '' },
         { key: 'diaCobranca', label: 'Dia Cobrança', align: 'num', render: (r) => `Dia ${String(r.diaCobranca).padStart(2, '0')}`, renderTotal: () => '' },
+        {
+          key: 'projecaoMes',
+          label: `No Mês (${monthName(filters.mes).slice(0, 3)})`,
+          render: (r) => {
+            const info = assDiag.get(r.id);
+            if (!info || info.statusProjecao === 'inativa') return badge('Inativa');
+            if (info.statusProjecao === 'ja_lancada') {
+              return h('span', { title: `Já consta em ${info.conflito?.tipo === 'cartao' ? 'Cartão' : 'Despesas'}: ${info.conflito?.descricao}` }, badge('Já na fatura'));
+            }
+            return badge('Projetada');
+          },
+          renderTotal: () => ''
+        },
         { key: 'status', label: 'Status', render: (r) => badge(r.status), renderTotal: () => '' },
         { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel), renderTotal: () => '' }
       ],
@@ -210,11 +325,12 @@ export function render(container, { state, filters, setState }) {
       onDelete: async (a) => {
         const ok = await confirmDialog('Excluir Assinatura', `Deseja excluir "${a.servico}"?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.assinaturas;
         setState((prev) => ({
           ...prev,
           assinaturas: prev.assinaturas.filter((item) => item.id !== a.id)
         }));
-        toast('Assinatura excluída.');
+        toastUndo('Assinatura excluída.', () => setState((prev) => ({ ...prev, assinaturas: snapshot })), 'Exclusão desfeita.');
       }
     })
   );
@@ -247,5 +363,5 @@ export function render(container, { state, filters, setState }) {
     })
   );
 
-  container.append(secProvisoes, secAssinaturas, secCons);
+  container.append(secOrcamento, secProvisoes, secAssinaturas, secCons);
 }

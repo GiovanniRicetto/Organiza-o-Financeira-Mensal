@@ -4,6 +4,39 @@ const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LEN = 64;
+const MAX_SCRYPT_N = 65536;
+const MAX_SCRYPT_R = 16;
+const MAX_SCRYPT_P = 4;
+const MAX_SCRYPT_MEM = 64 * 1024 * 1024;
+
+function parseScryptStored(stored) {
+  if (typeof stored !== 'string') {
+    return null;
+  }
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') {
+    return null;
+  }
+  const N = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  const isPow2 = Number.isInteger(N) && N >= SCRYPT_N && N <= MAX_SCRYPT_N && (N & (N - 1)) === 0;
+  if (!isPow2 || !Number.isInteger(r) || !Number.isInteger(p) || r < 1 || r > MAX_SCRYPT_R || p < 1 || p > MAX_SCRYPT_P) {
+    return null;
+  }
+  let salt;
+  let expected;
+  try {
+    salt = Buffer.from(parts[4], 'base64');
+    expected = Buffer.from(parts[5], 'base64');
+  } catch {
+    return null;
+  }
+  if (salt.length === 0 || expected.length === 0 || expected.length > 128) {
+    return null;
+  }
+  return { N, r, p, salt, expected };
+}
 
 /**
  * Gera um hash scrypt seguro com salt aleatório de 16 bytes.
@@ -23,42 +56,58 @@ export function hashPassword(password) {
 }
 
 /**
- * Verifica uma senha em texto puro contra um hash armazenado usando timingSafeEqual.
+ * Verifica uma senha em texto puro contra um hash armazenado usando timingSafeEqual (síncrono).
  */
 export function verifyPassword(password, stored) {
-  if (typeof password !== 'string' || typeof stored !== 'string') {
+  if (typeof password !== 'string') {
     return false;
   }
-  const parts = stored.split('$');
-  if (parts.length !== 6 || parts[0] !== 'scrypt') {
-    return false;
-  }
-  const N = Number(parts[1]);
-  const r = Number(parts[2]);
-  const p = Number(parts[3]);
-  if (!Number.isInteger(N) || !Number.isInteger(r) || !Number.isInteger(p) || N <= 1 || r <= 0 || p <= 0) {
-    return false;
-  }
-  let salt;
-  let expected;
-  try {
-    salt = Buffer.from(parts[4], 'base64');
-    expected = Buffer.from(parts[5], 'base64');
-  } catch {
-    return false;
-  }
-  if (salt.length === 0 || expected.length === 0) {
+  const parsed = parseScryptStored(stored);
+  if (!parsed) {
     return false;
   }
   try {
-    const derived = crypto.scryptSync(password, salt, expected.length, { N, r, p });
-    if (derived.length !== expected.length) {
+    const derived = crypto.scryptSync(password, parsed.salt, parsed.expected.length, {
+      N: parsed.N,
+      r: parsed.r,
+      p: parsed.p,
+      maxmem: MAX_SCRYPT_MEM
+    });
+    if (derived.length !== parsed.expected.length) {
       return false;
     }
-    return crypto.timingSafeEqual(derived, expected);
+    return crypto.timingSafeEqual(derived, parsed.expected);
   } catch {
     return false;
   }
+}
+
+/**
+ * Verifica uma senha em texto puro de forma assíncrona (não bloqueia o Event Loop).
+ */
+export function verifyPasswordAsync(password, stored) {
+  if (typeof password !== 'string') {
+    return Promise.resolve(false);
+  }
+  const parsed = parseScryptStored(stored);
+  if (!parsed) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    crypto.scrypt(
+      password,
+      parsed.salt,
+      parsed.expected.length,
+      { N: parsed.N, r: parsed.r, p: parsed.p, maxmem: MAX_SCRYPT_MEM },
+      (err, derived) => {
+        if (err || !derived || derived.length !== parsed.expected.length) {
+          resolve(false);
+          return;
+        }
+        resolve(crypto.timingSafeEqual(derived, parsed.expected));
+      }
+    );
+  });
 }
 
 /**

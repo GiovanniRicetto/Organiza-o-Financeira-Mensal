@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { getConfig } from './config.js';
-import { verifyPassword, safeEqualStr, signSession, verifySession } from './auth.js';
+import { verifyPasswordAsync, safeEqualStr, signSession, verifySession } from './auth.js';
 import { createDbStore } from './db.js';
 import { validateImport } from '../client/app/storage.js';
 import {
@@ -81,45 +81,51 @@ export function createApp(overrides = {}) {
 
   const loginLimiter = createLoginLimiter(config.loginRateLimit || {});
 
-  app.post('/api/auth/login', loginLimiter, (req, res) => {
-    if (!config.username || !config.passwordHash || !effectiveSecret || effectiveSecret.length < 32) {
-      return res.status(503).json({ error: 'Servidor não configurado' });
+  app.post('/api/auth/login', loginLimiter, async (req, res, next) => {
+    try {
+      if (!config.username || !config.passwordHash || !effectiveSecret || effectiveSecret.length < 32) {
+        return res.status(503).json({ error: 'Servidor não configurado' });
+      }
+
+      const { username, password } = req.body || {};
+      if (
+        typeof username !== 'string' ||
+        typeof password !== 'string' ||
+        username.length === 0 ||
+        password.length === 0 ||
+        username.length > 128 ||
+        password.length > 128
+      ) {
+        return res.status(400).json({ error: 'Dados de acesso inválidos.' });
+      }
+
+      const [userOk, passOk] = await Promise.all([
+        Promise.resolve(safeEqualStr(username, config.username)),
+        verifyPasswordAsync(password, config.passwordHash)
+      ]);
+      if (!userOk || !passOk) {
+        return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
+      }
+
+      const now = Date.now();
+      const token = signSession(
+        { u: config.username, iat: now, exp: now + config.sessionTtlMs },
+        effectiveSecret
+      );
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.cookie(SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: 'strict',
+        path: '/',
+        secure: Boolean(config.isProduction),
+        maxAge: config.sessionTtlMs
+      });
+
+      return res.json({ ok: true, user: config.username });
+    } catch (err) {
+      return next(err);
     }
-
-    const { username, password } = req.body || {};
-    if (
-      typeof username !== 'string' ||
-      typeof password !== 'string' ||
-      username.length === 0 ||
-      password.length === 0 ||
-      username.length > 128 ||
-      password.length > 128
-    ) {
-      return res.status(400).json({ error: 'Dados de acesso inválidos.' });
-    }
-
-    const userOk = safeEqualStr(username, config.username);
-    const passOk = verifyPassword(password, config.passwordHash);
-    if (!userOk || !passOk) {
-      return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
-    }
-
-    const now = Date.now();
-    const token = signSession(
-      { u: config.username, iat: now, exp: now + config.sessionTtlMs },
-      effectiveSecret
-    );
-
-    res.setHeader('Cache-Control', 'no-store');
-    res.cookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'strict',
-      path: '/',
-      secure: Boolean(config.isProduction),
-      maxAge: config.sessionTtlMs
-    });
-
-    return res.json({ ok: true, user: config.username });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -176,7 +182,7 @@ export function createApp(overrides = {}) {
   });
 
   app.get('/build/app.js', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'private, no-cache');
     const bundleName = config.appMode === 'test' ? 'app.test.js' : 'app.prod.js';
     return res.sendFile(path.join(CLIENT_DIR, 'build', bundleName));
   });
@@ -206,14 +212,37 @@ export function createApp(overrides = {}) {
       if (!db.isConfigured()) {
         return res.status(503).json({ error: 'Banco de dados não configurado.' });
       }
-      const validated = validateImport(req.body);
+      const isWrapped =
+        req.body &&
+        typeof req.body === 'object' &&
+        !Array.isArray(req.body) &&
+        Object.prototype.hasOwnProperty.call(req.body, 'state') &&
+        Object.prototype.hasOwnProperty.call(req.body, 'expectedVersion');
+      const payloadState = isWrapped ? req.body.state : req.body;
+      const expectedVersion = isWrapped ? req.body.expectedVersion : null;
+      if (
+        expectedVersion !== null &&
+        expectedVersion !== undefined &&
+        (!Number.isInteger(expectedVersion) || expectedVersion < 0)
+      ) {
+        return res.status(400).json({ error: 'Versão esperada inválida.' });
+      }
+
+      const validated = validateImport(payloadState);
       if (!validated.ok) {
         return res.status(400).json({
           error: validated.errors[0] || 'Dados inválidos.',
           errors: validated.errors
         });
       }
-      const saved = await db.saveState(config.appMode, validated.state);
+      const saved = await db.saveState(config.appMode, validated.state, { expectedVersion });
+      if (saved.conflict) {
+        return res.status(409).json({
+          error: 'Conflito de versão: os dados foram atualizados em outro dispositivo.',
+          conflict: true,
+          current: saved.current
+        });
+      }
       return res.json({
         ok: true,
         storage: 'postgres',

@@ -107,5 +107,13 @@ export function parseISODateParts(isoDate) {
   if (mes < 1 || mes > 12 || dia < 1 || dia > 31) {
     return null;
   }
+  const check = new Date(Date.UTC(ano, mes - 1, dia));
+  if (
+    check.getUTCFullYear() !== ano ||
+    check.getUTCMonth() !== mes - 1 ||
+    check.getUTCDate() !== dia
+  ) {
+    return null;
+  }
   return { ano, mes, dia };
 }
