@@ -1,0 +1,7 @@
+/*.html
+/resources
+node_modules
+tests
+coverage
+.env
+.env.*

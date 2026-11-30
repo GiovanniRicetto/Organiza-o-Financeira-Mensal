@@ -1,0 +1,15 @@
+{
+  "name": "Organização Financeira Mensal",
+  "short_name": "Finanças",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4faf8",
+  "theme_color": "#006b5e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

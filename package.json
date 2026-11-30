@@ -1,0 +1,28 @@
+{
+  "name": "organizacao-financeira-mensal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplicação web/mobile de Gestão Financeira Pessoal e Familiar",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/dev.js",
+    "dev": "node --watch server/dev.js",
+    "test": "node --test --test-reporter=spec",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "vendor": "node scripts/copy-vendor.js",
+    "hash": "node scripts/hash-password.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0"
+  },
+  "devDependencies": {
+    "chart.js": "^4.4.7",
+    "supertest": "^7.0.0"
+  }
+}
