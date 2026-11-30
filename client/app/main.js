@@ -227,19 +227,17 @@ export function startApp({
 
   async function populateAnoSelect() {
     const sorted = getAvailableYears(state);
+    if (!Number.isInteger(filters.ano) || !sorted.includes(filters.ano)) {
+      filters = { ...filters, ano: new Date().getFullYear() };
+    }
     const yearsKey = sorted.join(',');
 
     if (yearsKey !== lastYearsKey) {
       anoSelect.replaceChildren(
-        h(
-          'md-select-option',
-          { value: 'todos', selected: filters.ano === 'todos' },
-          h('div', { slot: 'headline' }, 'Todos os anos')
-        ),
         ...sorted.map((yr) =>
           h(
             'md-select-option',
-            { value: String(yr), selected: String(filters.ano) === String(yr) },
+            { value: String(yr), selected: Number(filters.ano) === yr },
             h('div', { slot: 'headline' }, String(yr))
           )
         )
@@ -301,9 +299,9 @@ export function startApp({
   });
 
   anoSelect.addEventListener('change', () => {
-    const val = anoSelect.value;
-    if (!val) return;
-    filters = { ...filters, ano: val === 'todos' ? 'todos' : Number(val) };
+    const num = Number(anoSelect.value);
+    if (!Number.isInteger(num) || num < 1900 || num > 2100) return;
+    filters = { ...filters, ano: num };
     saveFilters(filters, undefined, filtersKey);
     renderCurrentTab();
   });

@@ -23,7 +23,7 @@ const MAX_STR = 200;
 
 export const DEFAULT_FILTERS = {
   mes: new Date().getMonth() + 1,
-  ano: 'todos',
+  ano: new Date().getFullYear(),
   visao: 'Todos'
 };
 
@@ -424,10 +424,9 @@ export function loadFilters(storage = getDefaultStorage(), filtersKey = FILTERS_
     if (!raw) return { ...DEFAULT_FILTERS };
     const parsed = JSON.parse(raw);
     const mes = isIntInRange(parsed?.mes, 1, 12) ? parsed.mes : DEFAULT_FILTERS.mes;
-    const ano =
-      parsed?.ano === 'todos' || isIntInRange(Number(parsed?.ano), 1900, 2100)
-        ? (parsed.ano === 'todos' ? 'todos' : Number(parsed.ano))
-        : DEFAULT_FILTERS.ano;
+    const ano = isIntInRange(Number(parsed?.ano), 1900, 2100)
+      ? Number(parsed.ano)
+      : DEFAULT_FILTERS.ano;
     const visao =
       parsed?.visao === 'Todos' || RESPONSAVEIS.includes(parsed?.visao)
         ? parsed.visao

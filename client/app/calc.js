@@ -166,13 +166,22 @@ export function getAvailableYears(state, today = new Date()) {
   }
   for (const d of state?.dividas || []) {
     if (d.status === 'Quitada') continue;
-    const parts = parseISODateParts(d.dataInicio);
-    if (!parts) continue;
     const total = Math.max(1, Number(d.parcelasTotais) || 1);
-    const end = addMonthsYM(parts.ano, parts.mes, total - 1);
-    const maxYear = Math.min(end.ano, baseYear + 5);
-    for (let y = parts.ano; y <= maxYear; y += 1) {
-      years.add(y);
+    const pagas = Math.max(0, Number(d.parcelasPagas) || 0);
+    const restantes = Math.max(0, total - pagas);
+    if (restantes <= 0) continue;
+
+    const parts = parseISODateParts(d.dataInicio);
+    if (parts) {
+      const end = addMonthsYM(parts.ano, parts.mes, total - 1);
+      for (let y = parts.ano; y <= end.ano; y += 1) {
+        years.add(y);
+      }
+    } else {
+      const end = addMonthsYM(baseYear, today.getMonth() + 1, restantes - 1);
+      for (let y = baseYear; y <= end.ano; y += 1) {
+        years.add(y);
+      }
     }
   }
 
