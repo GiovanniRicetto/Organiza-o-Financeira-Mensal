@@ -83,6 +83,28 @@ export function startApp({
 
   let cloudEnabled = false;
   let syncTimer = null;
+  let localDirty = false;
+  const pendingSyncKey = `${dataKey}:pendingSync`;
+
+  function hasPendingSync() {
+    try {
+      return localStorage.getItem(pendingSyncKey) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function setPendingSync(flag) {
+    try {
+      if (flag) {
+        localStorage.setItem(pendingSyncKey, '1');
+      } else {
+        localStorage.removeItem(pendingSyncKey);
+      }
+    } catch {
+      // ignora indisponibilidade de storage
+    }
+  }
 
   function setStoragePill(text) {
     if (storagePillEl) {
@@ -105,14 +127,16 @@ export function startApp({
     );
   }
 
-  async function pushCloudState(snapshot) {
+  async function pushCloudState(snapshot, { keepalive = false } = {}) {
     if (!cloudEnabled) return;
+    setPendingSync(true);
     setStoragePill('Banco: Sincronizando...');
     try {
       const res = await fetch('/api/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(snapshot)
+        body: JSON.stringify(snapshot),
+        keepalive
       });
       if (res.status === 401) {
         window.location.assign('/login');
@@ -120,21 +144,28 @@ export function startApp({
       }
       if (!res.ok) {
         setStoragePill('Banco: Erro ao sincronizar');
-        toast('Erro ao salvar no banco na nuvem; cópia local mantida.', 'error');
+        if (!keepalive) {
+          toast('Erro ao salvar no banco na nuvem; cópia local mantida.', 'error');
+        }
         return;
       }
+      setPendingSync(false);
       const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       setStoragePill(`Banco: Postgres (${nowStr})`);
     } catch {
       setStoragePill('Armazenamento: Local (offline)');
-      toast('Sem conexão com o banco na nuvem; alteração salva localmente.', 'error');
+      if (!keepalive) {
+        toast('Sem conexão com o banco na nuvem; alteração salva localmente.', 'error');
+      }
     }
   }
 
   function scheduleCloudSync(snapshot) {
     if (!cloudEnabled) return;
+    setPendingSync(true);
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
+      syncTimer = null;
       pushCloudState(snapshot);
     }, 250);
   }
@@ -149,12 +180,18 @@ export function startApp({
       if (!res.ok) return;
       const data = await res.json();
       if (!data.configured) {
+        setPendingSync(false);
         setStoragePill('Armazenamento: Local');
         return;
       }
 
       cloudEnabled = true;
       setStoragePill('Banco: Vercel Postgres');
+
+      if (localDirty || hasPendingSync()) {
+        await pushCloudState(state);
+        return;
+      }
 
       if (data.state) {
         const validated = validateImport(data.state);
@@ -170,6 +207,14 @@ export function startApp({
       setStoragePill('Armazenamento: Local (offline)');
     }
   }
+
+  window.addEventListener('pagehide', () => {
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+      pushCloudState(state, { keepalive: true });
+    }
+  });
 
   if (isTest && brandGroup && !brandGroup.querySelector('.mode-pill-test')) {
     brandGroup.appendChild(
@@ -284,6 +329,8 @@ export function startApp({
   }
 
   function setState(updater) {
+    localDirty = true;
+    setPendingSync(true);
     state = typeof updater === 'function' ? updater(state) : updater;
     saveState(state, undefined, dataKey);
     renderCurrentTab();

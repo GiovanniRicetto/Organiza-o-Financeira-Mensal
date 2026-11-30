@@ -62,13 +62,14 @@ export function render(container, { state, filters, setState }) {
                 e.target.value = r.teto.toFixed(2);
                 return;
               }
+              const activeCatBefore = document.activeElement?.dataset?.tetoCat || r.categoria;
               const rounded = Math.round(num * 100) / 100;
               setState((prev) => ({
                 ...prev,
                 tetos: { ...prev.tetos, [r.categoria]: rounded }
               }));
               requestAnimationFrame(() => {
-                const nextInput = document.querySelector(`[data-teto-cat="${CSS.escape(r.categoria)}"]`);
+                const nextInput = document.querySelector(`[data-teto-cat="${CSS.escape(activeCatBefore)}"]`);
                 if (nextInput && document.activeElement === document.body) {
                   nextInput.focus();
                 }
@@ -104,7 +105,7 @@ export function render(container, { state, filters, setState }) {
         'div',
         null,
         h('h2', { className: 'section-title' }, 'RESUMO DE GASTOS POR CATEGORIA'),
-        h('p', { className: 'section-subtitle' }, 'Receitas e despesas do mês filtrado (sem duplicar Cartão de Crédito); faturas de Cartão, Dívidas e Provisões refletem a posição atual.')
+        h('p', { className: 'section-subtitle' }, 'Consolida gastos do mês/ano filtrado, parcelas de Cartão e Dívidas do período (sem duplicar Cartão de Crédito) e Provisões "Guardando".')
       )
     ),
     catTable

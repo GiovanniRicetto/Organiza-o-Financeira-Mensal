@@ -70,13 +70,13 @@ function createChart(canvas, config) {
   return chart;
 }
 
-function brlTooltipCallback() {
+function brlTooltipCallback(horizontal = false) {
   return {
     callbacks: {
       label(ctx) {
         const val = typeof ctx.parsed === 'number'
           ? ctx.parsed
-          : (ctx.parsed?.y ?? ctx.raw ?? 0);
+          : (horizontal ? (ctx.parsed?.x ?? ctx.raw ?? 0) : (ctx.parsed?.y ?? ctx.raw ?? 0));
         const prefix = ctx.dataset?.label ? `${ctx.dataset.label}: ` : `${ctx.label}: `;
         return `${prefix}${formatBRL(val)}`;
       }
@@ -107,7 +107,7 @@ export function renderDoughnutChart(canvas, { labels, values }) {
           position: 'bottom',
           labels: { color: theme.text, boxWidth: 12, font: { size: 11 } }
         },
-        tooltip: brlTooltipCallback()
+        tooltip: brlTooltipCallback(horizontal)
       }
     }
   });
@@ -144,7 +144,7 @@ export function renderGroupedBarChart(canvas, { labels, datasets, horizontal = f
       maintainAspectRatio: false,
       plugins: {
         legend: { position: 'bottom', labels: { color: theme.text } },
-        tooltip: brlTooltipCallback()
+        tooltip: brlTooltipCallback(horizontal)
       },
       scales: horizontal
         ? { x: valueScale, y: categoryScale }
@@ -177,7 +177,7 @@ export function renderLineChart(canvas, { labels, label, data }) {
       maintainAspectRatio: false,
       plugins: {
         legend: { position: 'bottom', labels: { color: theme.text } },
-        tooltip: brlTooltipCallback()
+        tooltip: brlTooltipCallback(horizontal)
       },
       scales: {
         x: {

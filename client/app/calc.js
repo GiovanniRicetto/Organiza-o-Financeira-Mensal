@@ -25,7 +25,7 @@ export function lancamentoNoPeriodo(l, filters) {
   const parts = parseISODateParts(l.data);
   if (!parts) return null;
 
-  const total = l.status === 'À Vista' ? 1 : Math.max(1, Number(l.totalParcelas) || 1);
+  const total = Math.max(1, Number(l.totalParcelas) || 1);
   const targetMes = Number(filters.mes);
   const hasSpecificAno =
     filters.ano !== undefined && filters.ano !== null && filters.ano !== 'todos' && filters.ano !== '';
@@ -142,6 +142,22 @@ export function projetarDespesasCredito(state, filters) {
 }
 
 /**
+ * Projeta despesas de operações de crédito para todos os 12 meses do ano selecionado.
+ */
+export function projetarDespesasCreditoAno(state, filters) {
+  const ano =
+    filters?.ano !== undefined && filters?.ano !== null && filters?.ano !== 'todos'
+      ? Number(filters.ano)
+      : new Date().getFullYear();
+  const visao = filters?.visao || 'Todos';
+  const rows = [];
+  for (let mes = 1; mes <= 12; mes += 1) {
+    rows.push(...projetarDespesasCredito(state, { mes, ano, visao }));
+  }
+  return rows;
+}
+
+/**
  * Retorna os anos disponíveis para filtro, incluindo overflow futuro de parcelas e dívidas.
  */
 export function getAvailableYears(state, today = new Date()) {
@@ -158,7 +174,7 @@ export function getAvailableYears(state, today = new Date()) {
     if (!isAtivoFatura(l)) continue;
     const parts = parseISODateParts(l.data);
     if (!parts) continue;
-    const total = l.status === 'À Vista' ? 1 : Math.max(1, Number(l.totalParcelas) || 1);
+    const total = Math.max(1, Number(l.totalParcelas) || 1);
     const end = addMonthsYM(parts.ano, parts.mes, total - 1);
     for (let y = parts.ano; y <= end.ano; y += 1) {
       years.add(y);
@@ -220,36 +236,56 @@ export function isAtivoFatura(lancamento) {
 }
 
 /**
- * Calcula os valores derivados de um lançamento de cartão de crédito.
+ * Calcula os valores derivados de um lançamento de cartão de crédito (opcionalmente filtrados por período).
  */
-export function lancamentoCalc(l) {
+export function lancamentoCalc(l, filters = null) {
   const ativo = isAtivoFatura(l);
   const valorTotal = l.valorParcela * l.totalParcelas;
-  const valorNaFatura = ativo ? l.valorParcela : 0;
-  const comprometido = ativo ? Math.max(0, l.totalParcelas - l.parcelaAtual + 1) * l.valorParcela : 0;
-  const restante = ativo ? Math.max(0, l.totalParcelas - l.parcelaAtual) * l.valorParcela : 0;
+
+  if (!filters) {
+    const valorNaFatura = ativo ? l.valorParcela : 0;
+    const comprometido = ativo ? Math.max(0, l.totalParcelas - l.parcelaAtual + 1) * l.valorParcela : 0;
+    const restante = ativo ? Math.max(0, l.totalParcelas - l.parcelaAtual) * l.valorParcela : 0;
+    return {
+      ...l,
+      valorTotal,
+      valorNaFatura,
+      comprometido,
+      restante,
+      parcelaNoPeriodo: l.parcelaAtual,
+      ativoNoPeriodo: ativo
+    };
+  }
+
+  const hit = lancamentoNoPeriodo(l, filters);
+  if (!hit) {
+    return {
+      ...l,
+      valorTotal,
+      valorNaFatura: 0,
+      comprometido: 0,
+      restante: 0,
+      parcelaNoPeriodo: null,
+      ativoNoPeriodo: false
+    };
+  }
+
   return {
     ...l,
     valorTotal,
-    valorNaFatura,
-    comprometido,
-    restante
+    valorNaFatura: l.valorParcela,
+    comprometido: Math.max(0, hit.totalParcelas - hit.parcela + 1) * l.valorParcela,
+    restante: Math.max(0, hit.totalParcelas - hit.parcela) * l.valorParcela,
+    parcelaNoPeriodo: hit.parcela,
+    ativoNoPeriodo: true
   };
 }
 
 /**
- * Calcula o resumo de limites e faturas por cartão (filtrado pelo responsável do cartão).
+ * Calcula o resumo de limites e faturas por cartão (filtrado pelo responsável do cartão e opcionalmente por período).
  */
 export function resumoCartoes(state, visao = 'Todos', filters = null) {
-  const lancs = state.lancamentos.map((l) => {
-    const calc = lancamentoCalc(l);
-    if (!filters) return calc;
-    const hit = lancamentoNoPeriodo(l, filters);
-    return {
-      ...calc,
-      valorNaFatura: hit ? l.valorParcela : 0
-    };
-  });
+  const lancs = state.lancamentos.map((l) => lancamentoCalc(l, filters));
   const cartoesFiltrados = state.cartoes.filter((c) => matchVisao(c.responsavel, visao));
 
   const rows = cartoesFiltrados.map((cartao) => {
@@ -286,10 +322,10 @@ export function resumoCartoes(state, visao = 'Todos', filters = null) {
 }
 
 /**
- * Consolidação da fatura atual agrupada pelo responsável do lançamento.
+ * Consolidação da fatura atual agrupada pelo responsável do lançamento (opcionalmente filtrada por período).
  */
-export function faturaPorResponsavel(state) {
-  const lancs = state.lancamentos.map(lancamentoCalc);
+export function faturaPorResponsavel(state, filters = null) {
+  const lancs = state.lancamentos.map((l) => lancamentoCalc(l, filters));
   const totalFatura = lancs.reduce((acc, l) => acc + l.valorNaFatura, 0);
 
   const rows = RESPONSAVEIS.map((resp) => {

@@ -347,6 +347,7 @@ export function openForm({ title, fields, values = {}, initialHint = '', onField
       });
 
       if (onFieldChange) {
+        tf.addEventListener('input', () => onFieldChange(field.name, tf.value, inputs, setHint));
         tf.addEventListener('change', () => onFieldChange(field.name, tf.value, inputs, setHint));
       }
       return tf;
@@ -588,7 +589,7 @@ export function confirmPhraseDialog({ title, message, phrase, confirmLabel = 'Co
       'form',
       {
         slot: 'content',
-        className: 'md-form-fields',
+        className: 'dialog-form',
         onSubmit: (e) => {
           e.preventDefault();
           handleSubmit();

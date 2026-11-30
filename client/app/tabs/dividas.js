@@ -1,6 +1,6 @@
-import { formatBRL, formatPct, todayISO } from '../format.js';
+import { formatBRL, formatDate, formatPct, monthName, todayISO } from '../format.js';
 import { RESPONSAVEIS, STATUS_DIVIDA } from '../schema.js';
-import { resumoDividas, dividasPorResponsavel } from '../calc.js';
+import { resumoDividas, dividasPorResponsavel, dividaNoPeriodo } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
 
@@ -19,6 +19,19 @@ export function render(container, { state, filters, setState }) {
         status: 'Em dia',
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
       },
+      onFieldChange: async (fieldName, _val, inputs) => {
+        if (fieldName !== 'parcelasPagas' && fieldName !== 'parcelasTotais') return;
+        const pagas = Number(inputs.get('parcelasPagas')?.value);
+        const totais = Number(inputs.get('parcelasTotais')?.value);
+        const statusEl = inputs.get('status');
+        if (!statusEl || !Number.isInteger(pagas) || !Number.isInteger(totais)) return;
+        if (statusEl.updateComplete) await statusEl.updateComplete;
+        if (totais > 0 && pagas >= totais && statusEl.value !== 'Quitada') {
+          statusEl.value = 'Quitada';
+        } else if (pagas < totais && statusEl.value === 'Quitada') {
+          statusEl.value = 'Em dia';
+        }
+      },
       validate: (data) =>
         data.parcelasPagas > data.parcelasTotais
           ? 'Parcelas Pagas não pode ser maior que Parcelas Totais.'
@@ -26,7 +39,7 @@ export function render(container, { state, filters, setState }) {
       fields: [
         { name: 'credor', label: 'Credor / Instituição', type: 'text' },
         { name: 'tipo', label: 'Tipo de Dívida', type: 'text' },
-        { name: 'dataInicio', label: 'Data Início / 1ª Parcela', type: 'date' },
+        { name: 'dataInicio', label: 'Data Início / 1ª Parcela', type: 'date', required: false },
         { name: 'valorOriginal', label: 'Valor Original (R$)', type: 'money', min: 0 },
         { name: 'taxaJuros', label: 'Taxa Juros (% a.m.)', type: 'percent', min: 0, max: 100 },
         { name: 'valorParcela', label: 'Valor Parcela (R$)', type: 'money', min: 0 },
@@ -75,12 +88,23 @@ export function render(container, { state, filters, setState }) {
       columns: [
         { key: 'credor', label: 'Credor / Instituição', renderTotal: () => 'TOTAL CONSOLIDADO' },
         { key: 'tipo', label: 'Tipo de Dívida', renderTotal: () => '' },
+        { key: 'dataInicio', label: 'Início', render: (r) => (r.dataInicio ? formatDate(r.dataInicio) : '—'), renderTotal: () => '' },
         { key: 'valorOriginal', label: 'Valor Original (R$)', align: 'num', render: (r) => formatBRL(r.valorOriginal) },
         { key: 'taxaJuros', label: 'Taxa Juros (a.m.)', align: 'num', render: (r) => formatPct(r.taxaJuros, 2), renderTotal: () => '-' },
         { key: 'valorParcela', label: 'Valor Parcela (R$)', align: 'num', render: (r) => formatBRL(r.valorParcela) },
         { key: 'parcelasTotais', label: 'Parcelas Totais', align: 'num' },
         { key: 'parcelasPagas', label: 'Parcelas Pagas', align: 'num' },
         { key: 'parcelasRestantes', label: 'Parcelas Restantes', align: 'num' },
+        {
+          key: 'parcelaMes',
+          label: `Em ${monthName(filters.mes).slice(0, 3)}/${filters.ano}`,
+          align: 'num',
+          render: (r) => {
+            const hit = dividaNoPeriodo(r, filters);
+            return hit ? `${hit.parcela}/${hit.totalParcelas}` : '—';
+          },
+          renderTotal: () => ''
+        },
         { key: 'saldoDevedor', label: 'Saldo Devedor (R$)', align: 'num', render: (r) => formatBRL(r.saldoDevedor) },
         { key: 'pctQuitado', label: '% Quitado', align: 'num', render: (r) => formatPct(r.pctQuitado, 1) },
         { key: 'status', label: 'Status', render: (r) => badge(r.status), renderTotal: () => '' },

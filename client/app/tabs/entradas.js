@@ -12,6 +12,7 @@ import {
   matchVisao,
   totaisAba2,
   projetarDespesasCredito,
+  projetarDespesasCreditoAno,
   sortByDateDesc,
   matchBuscaEStatus
 } from '../calc.js';
@@ -41,7 +42,10 @@ export function render(container, { state, filters, setState, rerender }) {
       (mostrarTodos || matchPeriodo(d, filters)) &&
       matchBuscaEStatus(d, buscaTexto, statusFiltro)
   );
-  const despesasCredito = projetarDespesasCredito(state, filters).filter((d) =>
+  const despesasCreditoLista = mostrarTodos
+    ? projetarDespesasCreditoAno(state, filters)
+    : projetarDespesasCredito(state, filters);
+  const despesasCredito = despesasCreditoLista.filter((d) =>
     matchBuscaEStatus(d, buscaTexto, statusFiltro)
   );
   const despesasFiltradas = [...despesasManuais, ...despesasCredito].sort(sortByDateDesc);
@@ -215,6 +219,10 @@ export function render(container, { state, filters, setState, rerender }) {
     h('div', { className: 'tab-toolbar-row' }, searchInput, statusSelect, filterToggle)
   );
 
+  const periodoHeaderLabel = mostrarTodos
+    ? `TODOS OS LANÇAMENTOS (${filters.ano})`
+    : `${mesLabel} DE ${filters.ano}`;
+
   // Tabela 1 — RECEITAS E ENTRADAS
   const receitasSection = h(
     'section',
@@ -225,7 +233,7 @@ export function render(container, { state, filters, setState, rerender }) {
       h(
         'div',
         null,
-        h('h2', { className: 'section-title' }, `RECEITAS E ENTRADAS - ${mesLabel}`),
+        h('h2', { className: 'section-title' }, `RECEITAS E ENTRADAS - ${periodoHeaderLabel}`),
         h('p', { className: 'section-subtitle' }, 'Controle Mensal de Entradas e Gastos')
       ),
       h(
@@ -287,7 +295,7 @@ export function render(container, { state, filters, setState, rerender }) {
     h(
       'div',
       { className: 'section-header' },
-      h('h2', { className: 'section-title' }, `DESPESAS E GASTOS - ${mesLabel}`),
+      h('h2', { className: 'section-title' }, `DESPESAS E GASTOS - ${periodoHeaderLabel}`),
       h(
         'div',
         { className: 'section-actions' },

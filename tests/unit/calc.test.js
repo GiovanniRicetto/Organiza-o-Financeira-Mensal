@@ -7,6 +7,7 @@ import {
   dividaCalc,
   dividasPorResponsavel,
   resumoCartoes,
+  lancamentoCalc,
   faturaPorResponsavel,
   gastosPorCategoria,
   kpis,
@@ -24,6 +25,7 @@ import {
   avancarMesParcelas,
   registrarSnapshot,
   projetarDespesasCredito,
+  projetarDespesasCreditoAno,
   getAvailableYears,
   sortByDateDesc,
   matchBuscaEStatus
@@ -423,6 +425,34 @@ describe('calc.js', () => {
     // Overflow de anos inclui 2026, 2027 e 2028
     const anos = getAvailableYears(state, new Date(2026, 10, 30));
     assert.deepEqual(anos, [2028, 2027, 2026]);
+
+    // Aba Cartão filtrada por período atualiza fatura, comprometimento e parcelaNoPeriodo
+    const fNov26 = { mes: 11, ano: 2026, visao: 'Todos' };
+    const fJan27 = { mes: 1, ano: 2027, visao: 'Todos' };
+    const fMar27 = { mes: 3, ano: 2027, visao: 'Todos' };
+
+    const cardNov26 = resumoCartoes(state, 'Todos', fNov26);
+    assertMoney(cardNov26.total.faturaAtual, 500);
+    assertMoney(cardNov26.total.comprometido, 2000);
+    assertMoney(cardNov26.total.limiteDisponivel, 3000);
+    assert.equal(lancamentoCalc(state.lancamentos[0], fNov26).parcelaNoPeriodo, 1);
+
+    const cardJan27 = resumoCartoes(state, 'Todos', fJan27);
+    assertMoney(cardJan27.total.faturaAtual, 500);
+    assertMoney(cardJan27.total.comprometido, 1000);
+    assertMoney(cardJan27.total.limiteDisponivel, 4000);
+    assert.equal(lancamentoCalc(state.lancamentos[0], fJan27).parcelaNoPeriodo, 3);
+    assertMoney(faturaPorResponsavel(state, fJan27).total.faturaAtual, 500);
+
+    const cardMar27 = resumoCartoes(state, 'Todos', fMar27);
+    assertMoney(cardMar27.total.faturaAtual, 0);
+    assertMoney(cardMar27.total.limiteDisponivel, 5000);
+    assert.equal(lancamentoCalc(state.lancamentos[0], fMar27).ativoNoPeriodo, false);
+
+    // Projeção anual de 2027 traz Fev/2027 do cartão (2 parcelas: Jan e Fev) + 12 meses do empréstimo
+    const proj2027 = projetarDespesasCreditoAno(state, { mes: 1, ano: 2027, visao: 'Todos' });
+    assert.equal(proj2027.filter((r) => r.origem === 'cartao').length, 2);
+    assert.equal(proj2027.filter((r) => r.origem === 'divida').length, 12);
   });
 
   it('ordena por data decrescente e filtra por busca textual e status', () => {

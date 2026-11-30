@@ -1,4 +1,4 @@
-import { formatBRL, formatDate, formatPct, todayISO } from '../format.js';
+import { formatBRL, formatDate, formatPct, monthName, todayISO } from '../format.js';
 import { RESPONSAVEIS, CATEGORIAS, STATUS_LANCAMENTO } from '../schema.js';
 import {
   resumoCartoes,
@@ -15,18 +15,22 @@ function formatDia(dia) {
   return `Dia ${String(dia).padStart(2, '0')}`;
 }
 
-export function render(container, { state, filters, setState }) {
-  const resumo = resumoCartoes(state, filters.visao);
+let mostrarTodosCartao = false;
+
+export function render(container, { state, filters, setState, rerender }) {
+  const resumo = resumoCartoes(state, filters.visao, filters);
   const cartoesMap = new Map(state.cartoes.map((c) => [c.id, c.nome]));
+  const mesAnoLabel = `${monthName(filters.mes)}/${filters.ano}`;
 
   const lancamentosFiltrados = state.lancamentos
     .filter((l) => matchVisao(l.responsavel, filters.visao))
-    .map(lancamentoCalc)
+    .map((l) => lancamentoCalc(l, filters))
+    .filter((l) => mostrarTodosCartao || l.ativoNoPeriodo)
     .sort(sortByDateDesc);
 
   const totalValorCompra = lancamentosFiltrados.reduce((acc, l) => acc + l.valorTotal, 0);
   const totalNaFatura = lancamentosFiltrados.reduce((acc, l) => acc + l.valorNaFatura, 0);
-  const consResp = faturaPorResponsavel(state);
+  const consResp = faturaPorResponsavel(state, filters);
 
   const abrirFormCartao = async (existing = null) => {
     const res = await openForm({
@@ -78,10 +82,36 @@ export function render(container, { state, filters, setState }) {
         status: 'À Vista',
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
       },
-      validate: (data) =>
-        data.parcelaAtual > data.totalParcelas
-          ? 'Parcela Atual não pode ser maior que Total Parcelas.'
-          : null,
+      onFieldChange: async (fieldName, val, inputs, setHint) => {
+        if (fieldName !== 'totalParcelas' && fieldName !== 'status') return;
+        const totalEl = inputs.get('totalParcelas');
+        const statusEl = inputs.get('status');
+        const total = Number(totalEl?.value);
+        if (fieldName === 'totalParcelas' && statusEl && Number.isInteger(total) && total >= 1) {
+          if (statusEl.updateComplete) await statusEl.updateComplete;
+          if (total > 1 && statusEl.value === 'À Vista') {
+            statusEl.value = 'Ativa';
+          } else if (total === 1 && statusEl.value === 'Ativa') {
+            statusEl.value = 'À Vista';
+          }
+        }
+        if (setHint) {
+          setHint(
+            total > 1
+              ? 'As parcelas serão projetadas automaticamente nos gastos e no Resumo do mês da compra e nos seguintes.'
+              : ''
+          );
+        }
+      },
+      validate: (data) => {
+        if (data.parcelaAtual > data.totalParcelas) {
+          return 'Parcela Atual não pode ser maior que Total Parcelas.';
+        }
+        if (data.status === 'À Vista' && data.totalParcelas > 1) {
+          return 'Compras com mais de 1 parcela devem ter status "Ativa" (ou "Quitada").';
+        }
+        return null;
+      },
       fields: [
         { name: 'data', label: 'Data Compra', type: 'date' },
         { name: 'descricao', label: 'Descrição da Despesa', type: 'text' },
@@ -172,16 +202,41 @@ export function render(container, { state, filters, setState }) {
   );
 
   // Tabela 2 — LANÇAMENTOS E COMPRAS PARCELADAS NO CARTÃO
+  const checkboxTodos = h('md-checkbox', { 'touch-target': 'wrapper' });
+  checkboxTodos.checked = mostrarTodosCartao;
+  checkboxTodos.addEventListener('change', (e) => {
+    mostrarTodosCartao = Boolean(e.target.checked);
+    rerender();
+  });
+  const toggleTodosLabel = h(
+    'label',
+    { className: 'checkbox-inline' },
+    checkboxTodos,
+    'Mostrar todos os lançamentos'
+  );
+
   const secLancamentos = h(
     'section',
     { className: 'section-card' },
     h(
       'div',
       { className: 'section-header' },
-      h('h2', { className: 'section-title' }, 'LANÇAMENTOS E COMPRAS PARCELADAS NO CARTÃO'),
+      h(
+        'div',
+        null,
+        h('h2', { className: 'section-title' }, 'LANÇAMENTOS E COMPRAS PARCELADAS NO CARTÃO'),
+        h(
+          'p',
+          { className: 'section-subtitle' },
+          mostrarTodosCartao
+            ? `Exibindo todos os lançamentos (fatura calculada para ${mesAnoLabel})`
+            : `Fatura projetada para ${mesAnoLabel}`
+        )
+      ),
       h(
         'div',
         { className: 'section-actions' },
+        toggleTodosLabel,
         mdButton({
           variant: 'tonal',
           label: 'Avançar Mês das Parcelas',
@@ -216,7 +271,13 @@ export function render(container, { state, filters, setState }) {
         { key: 'descricao', label: 'Descrição da Despesa', renderTotal: () => '' },
         { key: 'cartaoId', label: 'Cartão Utilizado', render: (r) => cartoesMap.get(r.cartaoId) || r.cartaoId, renderTotal: () => '' },
         { key: 'categoria', label: 'Categoria', renderTotal: () => '' },
-        { key: 'parcelaAtual', label: 'Parcela Atual', align: 'num', renderTotal: () => '' },
+        {
+          key: 'parcelaAtual',
+          label: 'Parcela no Mês',
+          align: 'num',
+          render: (r) => (r.parcelaNoPeriodo !== null ? String(r.parcelaNoPeriodo) : `${r.parcelaAtual} (fora)`),
+          renderTotal: () => ''
+        },
         { key: 'totalParcelas', label: 'Total Parcelas', align: 'num', renderTotal: () => '' },
         { key: 'valorParcela', label: 'Valor Parcela (R$)', align: 'num', render: (r) => formatBRL(r.valorParcela), renderTotal: () => '' },
         { key: 'valorTotal', label: 'Valor Total (R$)', align: 'num', render: (r) => formatBRL(r.valorTotal) },
