@@ -40,8 +40,8 @@ Veja `.env.example`:
   ```bash
   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
   ```
-- `AUTH_USERNAME` — Nome de usuário permitido (padrão: `ZappaRicetto`).
-- `AUTH_PASSWORD_HASH` — Hash `scrypt` gerado com `npm run hash -- <senha>`.
+- `AUTH_USERNAME` — **Obrigatória.** Nome de usuário permitido (configurado via `.env` local ou Environment Variables na Vercel).
+- `AUTH_PASSWORD_HASH` — **Obrigatória.** Hash `scrypt` da senha gerado com `npm run hash -- <sua_senha>` (nunca hardcoded no código).
 
 ## Publicação na Vercel
 
@@ -54,8 +54,9 @@ Veja `.env.example`:
 2. No painel da Vercel (**Storage** + **Project Settings → Environment Variables**):
    - Na aba **Storage**, conecte ou crie um banco **Neon / Postgres** (a Vercel injeta `POSTGRES_URL` automaticamente; a tabela `ofm_app_state` de [sql/schema.sql](sql/schema.sql) é criada automaticamente na primeira requisição autenticada, isolando `production` e `test` / `Preview`).
    - Em **Environment Variables**, configure:
+     - `AUTH_USERNAME` (usuário de acesso)
+     - `AUTH_PASSWORD_HASH` (hash `scrypt` gerado com `npm run hash -- <sua_senha>`)
      - `SESSION_SECRET` (chave aleatória forte com 48+ bytes)
-     - `AUTH_PASSWORD_HASH` *(recomendado substituir a senha inicial de 8 dígitos por uma senha forte)*
 3. Publique em produção:
    ```bash
    vercel --prod
@@ -73,4 +74,4 @@ O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) executa `npm c
 
 - **Dados em nuvem vs. `localStorage`:** Com `POSTGRES_URL` / `DATABASE_URL` configurada na Vercel, seus dados sincronizam automaticamente entre PC e celular. Sem banco configurado (por exemplo localmente), os dados ficam salvos no `localStorage` do navegador — utilize **Exportar JSON** e **Importar JSON** para backups manuais.
 - **Rate limit em ambiente serverless:** O limitador em memória do Express atua por instância serverless. Em produção na Vercel, recomenda-se ativar também uma regra de rate limiting no **Vercel Firewall** para `/api/auth/login`.
-- **Senha inicial:** A senha inicial de 8 dígitos é fraca para exposição pública na internet; gere uma nova senha forte com `npm run hash -- <nova_senha>` e defina `AUTH_PASSWORD_HASH` nas variáveis de ambiente.
+- **Segurança das credenciais:** Nenhuma credencial ou hash de senha fica embutido no código-fonte. Defina `AUTH_USERNAME`, `AUTH_PASSWORD_HASH` e `SESSION_SECRET` no `.env` local (ignorado pelo Git) e nas Environment Variables da Vercel.

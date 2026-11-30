@@ -54,15 +54,22 @@ describe('auth.js & config.js', () => {
     assert.equal(verifySession(missingFieldsToken, secret, now + 1000), null);
   });
 
-  it('getConfig resolve appMode, username e flags de produção corretamente', () => {
+  it('getConfig lê credenciais somente do ambiente (sem hardcoded) e resolve appMode/produção', () => {
     const def = getConfig({});
-    assert.equal(def.username, 'ZappaRicetto');
+    assert.equal(def.username, '');
+    assert.equal(def.passwordHash, '');
+    assert.equal(def.sessionSecret, '');
     assert.equal(def.appMode, 'production');
     assert.equal(def.isProduction, false);
 
-    const testEnv = getConfig({ APP_MODE: 'test', AUTH_USERNAME: 'Custom' });
+    const testEnv = getConfig({
+      APP_MODE: 'test',
+      AUTH_USERNAME: 'Custom',
+      AUTH_PASSWORD_HASH: 'scrypt$hash'
+    });
     assert.equal(testEnv.appMode, 'test');
     assert.equal(testEnv.username, 'Custom');
+    assert.equal(testEnv.passwordHash, 'scrypt$hash');
 
     const vercelPreview = getConfig({ VERCEL: '1', VERCEL_ENV: 'preview' });
     assert.equal(vercelPreview.isProduction, true);

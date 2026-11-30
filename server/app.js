@@ -54,7 +54,7 @@ export function createApp(overrides = {}) {
   });
 
   function readSession(req) {
-    if (!effectiveSecret || effectiveSecret.length < 32) {
+    if (!config.username || !effectiveSecret || effectiveSecret.length < 32) {
       return null;
     }
     const token = req.cookies?.[SESSION_COOKIE];
@@ -82,7 +82,7 @@ export function createApp(overrides = {}) {
   const loginLimiter = createLoginLimiter(config.loginRateLimit || {});
 
   app.post('/api/auth/login', loginLimiter, (req, res) => {
-    if (!effectiveSecret || effectiveSecret.length < 32) {
+    if (!config.username || !config.passwordHash || !effectiveSecret || effectiveSecret.length < 32) {
       return res.status(503).json({ error: 'Servidor não configurado' });
     }
 

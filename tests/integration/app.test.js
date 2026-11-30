@@ -11,6 +11,7 @@ const TEST_HASH = hashPassword('26062026');
 
 function makeTestApp(extra = {}) {
   return createApp({
+    username: 'ZappaRicetto',
     sessionSecret: TEST_SECRET,
     passwordHash: TEST_HASH,
     isProduction: false,
@@ -206,8 +207,20 @@ describe('app.js integration & security', () => {
     assert.equal(r6.status, 429);
   });
 
-  it('retorna 503 em produção sem SESSION_SECRET e usa cookie Secure quando configurado', async () => {
+  it('retorna 503 quando credenciais ou SESSION_SECRET em produção não estão configurados', async () => {
+    const missingCreds = createApp({
+      username: '',
+      passwordHash: '',
+      sessionSecret: TEST_SECRET,
+      isProduction: false
+    });
+    const rMissingCreds = await request(missingCreds)
+      .post('/api/auth/login')
+      .send({ username: 'ZappaRicetto', password: '26062026' });
+    assert.equal(rMissingCreds.status, 503);
+
     const unconfigured = createApp({
+      username: 'ZappaRicetto',
       isProduction: true,
       sessionSecret: undefined,
       passwordHash: TEST_HASH
