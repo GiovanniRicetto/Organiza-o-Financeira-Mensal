@@ -16,23 +16,24 @@ Aplicação Web/Mobile de Gestão Financeira Pessoal e Familiar em **Português 
   - `server/config.js` — Leitura de ambiente (`AUTH_USERNAME`, `AUTH_PASSWORD_HASH`, `SESSION_SECRET`, `isProduction`, `appMode`, `sessionTtlMs`).
   - `server/auth.js` — Hash `scrypt` (`scrypt$16384$8$1$...`), comparação constante (`timingSafeEqual`) e sessão assinada HMAC-SHA256 (`base64url(payload).base64url(hmac)`).
   - `server/security.js` — `Helmet` (CSP estrita), HSTS, `Permissions-Policy`, `X-Robots-Tag`, rate limiters (global `300/min`, login `5` falhas/`15min`) e proteção CSRF (`checkOrigin` validando `Origin` ou `Referer` contra `Host`).
-  - `server/app.js` — Factory `createApp(overrides)` que protege `/`, `/build/app.js` e rotas internas, servindo `/login`, `/assets/*`, `/api/health` e `/api/auth/*`.
+  - `server/app.js` — Factory `createApp(overrides)` que protege `/`, `/build/app.js` e rotas internas, servindo `/login`, `/assets/*`, `/api/health`, `/api/auth/*` e `/api/state`.
+  - `server/db.js` e `sql/schema.sql` — Store PostgreSQL/Neon (`ofm_app_state`, JSONB isolado por `app_mode` com `version` e `updated_at`), com fallback transparente para `localStorage` quando não configurado.
 - **Frontend — Núcleo Puro (testável em Node sem DOM):**
   - `client/app/schema.js` — Constantes (`RESPONSAVEIS`, `MESES`, `CATEGORIAS`, `DEFAULT_TETOS`, enums) e `createEmptyState()`.
   - `client/app/seed.js` — Dados fictícios de exemplo (`createSeed()`), **importado exclusivamente pela versão `test` e pelos testes**.
   - `client/app/format.js` — Formatação BRL (`formatBRL`), percentuais (`formatPct`), datas ISO sem erro de fuso (`formatDate`, `parseISODateParts`, `todayISO`), `monthName`, `formatMesAno`.
-  - `client/app/calc.js` — Todas as fórmulas financeiras, regra anti-duplicidade, VP de dívidas, limites de cartão, evolução patrimonial, comparativo por pessoa, `avancarMesParcelas` e `registrarSnapshot`.
-  - `client/app/storage.js` — Persistência em `localStorage`, filtros e `validateImport(obj)` com whitelist estrita anti-prototype pollution.
-  - `client/app/quick-add.js` — Builders puros (`buildQuickDespesa`, `buildQuickReceita`, `buildQuickLancamentoCartao`) e modais enxutos para o botão `+` flutuante.
+  - `client/app/calc.js` — Todas as fórmulas financeiras, regra anti-duplicidade, projeção de parcelas de crédito (`projetarDespesasCredito`, `getAvailableYears`), VP de dívidas, limites de cartão, evolução patrimonial, comparativo por pessoa, `avancarMesParcelas`, `registrarSnapshot`, `sortByDateDesc` e `matchBuscaEStatus`.
+  - `client/app/storage.js` — Persistência em `localStorage`, filtros (`DEFAULT_FILTERS` iniciando no mês corrente) e `validateImport(obj)` com whitelist estrita anti-prototype pollution.
+  - `client/app/quick-add.js` — Builders puros (`buildQuickDespesa`, `buildQuickReceita`, `buildQuickLancamentoCartao`) e modais enxutos para o botão `+` flutuante (incluindo `status` e aviso contextual para `Cartão de Crédito`).
   - `client/app/onboarding.js` — Passo a passo `HELP_STEPS`, controle de primeiro uso (`shouldShowOnboarding` / `markOnboardingSeen`), tour guiado (`startOnboardingTour`) e sessão de ajuda (`openHelpDialog`).
 - **Frontend — Interface Material Design 3:**
   - `client/app/material.js` — Imports dos web components `@material/web`.
-  - `client/app/ui.js` — Criação segura de DOM (`h()`, sem `innerHTML`), `mdButton`, `iconButton`, `badge`, `progressBar`, `dataTable`, `openForm` (com foco automático e validação in-modal `validate`), `confirmDialog` e `toast`.
-  - `client/app/charts.js` — Gráficos `Chart.js` adaptados dinamicamente para Light/Dark Mode.
-  - `client/app/main.js` — Controlador `startApp({ mode, createDefaultState, dataKey, filtersKey })` (abas por hash, FAB de filtros `#fab-filter`, FAB `+` `#fab-quick-add`, Exportar/Importar JSON, Reset/Limpar, Ajuda/Onboarding, sessão periódica).
+  - `client/app/ui.js` — Criação segura de DOM (`h()`, sem `innerHTML`), `mdButton`, `iconButton`, `badge`, `progressBar`, `dataTable` (com `extraActions` por linha), `openForm` (foco automático, restauração de foco ao fechar, submissão com `Enter`, `setHint` contextual, validação de data/mês e `validate`), `confirmDialog` e `toast` (com suporte opcional a ação `Desfazer`).
+  - `client/app/charts.js` — Gráficos `Chart.js` adaptados dinamicamente para Light/Dark Mode (incluindo barras horizontais `horizontal: true`).
+  - `client/app/main.js` — Controlador `startApp({ mode, createDefaultState, dataKey, filtersKey })` (abas por hash, `rerender` sem sync, sincronização `GET/PUT /api/state` com status no topo, FAB de filtros `#fab-filter`, FAB `+` `#fab-quick-add`, Exportar/Importar JSON, Reset/Limpar, Ajuda/Onboarding, sessão periódica).
   - `client/app/entry.prod.js` / `client/app/entry.test.js` — Entrypoints separados para `client/build/app.prod.js` e `client/build/app.test.js`.
   - `client/app/tabs/{resumo,entradas,cartao,dividas,investimentos,planejamento,metas}.js` — As 7 abas do sistema.
-  - `client/login.html` + `client/login/login.js` — Tela de login MD3 (sem contador de caracteres).
+  - `client/login.html` + `client/login/login.js` — Tela de login MD3 (com alternância de visibilidade de senha e feedback de carregamento, sem contador de caracteres).
   - `client/assets/styles.css` — Tokens MD3 claros (`#006A5E`) e escuros automáticos (`@media (prefers-color-scheme: dark)`), fontes locais `Roboto` e `Material Icons Outlined`.
 - **Infraestrutura, Build e CI:**
   - `scripts/build.js` — Copia fontes `.woff2` e gera os 3 bundles via `esbuild` (`app.prod.js`, `app.test.js`, `login.js`).
@@ -40,7 +41,7 @@ Aplicação Web/Mobile de Gestão Financeira Pessoal e Familiar em **Português 
   - `public/` — Somente ativos públicos não sensíveis (`robots.txt`, `icon.svg`, `manifest.webmanifest`).
   - `.github/workflows/ci.yml` + `sonar-project.properties` — Pipeline GitHub Actions (`pull_request` para `main` e `workflow_dispatch`) com SonarCloud comentado para ativação futura.
   - `vercel.json` + `.vercelignore` — Configuração de deploy seguro na Vercel.
-  - `tests/` — Suítes unitárias (`auth`, `calc`, `features`, `format`, `onboarding`, `quick-add`, `storage`) e integração (`app.test.js`).
+  - `tests/` — Suítes unitárias (`auth`, `calc`, `db`, `features`, `format`, `onboarding`, `quick-add`, `storage`) e integração (`app.test.js`).
 
 ### 1.2 Versões `production` vs. `test`
 
@@ -53,12 +54,12 @@ Aplicação Web/Mobile de Gestão Financeira Pessoal e Familiar em **Português 
 
 ### 1.3 Regras de Negócio das 7 Abas
 
-1. **Resumo:** 6 KPIs (`Total Receitas`, `Total Gastos`, `Saldo Líquido`, `Fatura Total Cartões`, `Saldo Devedor Dívidas`, `Patrimônio Investido`), 10 categorias com tetos editáveis inline (total padrão `R$ 10.900,00`), regra **anti-duplicidade** (despesas da Aba 2 com `Cartão de Crédito` não somam novamente no Resumo; entram via Aba 3), comparativo por pessoa (`Ana`, `Giovanni`, `Conjunto`) e 3 gráficos.
-2. **Entradas e Gastos:** Receitas e Despesas filtradas por `Mês`/`Ano`/`Visualização` (com opção *"Mostrar todos os lançamentos"*), CRUD completo e totalizadores brutos.
-3. **Cartão de Crédito:** Limites e faturas (`Fatura Atual`, `Limite Comprometido`, `Limite Disponível`), lançamentos parcelados, consolidação por responsável e botão **Avançar Mês das Parcelas** (`Ativa` +1; `À Vista` ou parcela final → `Quitada`).
-4. **Dívidas Ativas:** Cálculo de Saldo Devedor por Valor Presente (`taxa == 0 ? parcela * restantes : parcela * (1 - (1 + taxa)^(-restantes)) / taxa`) e consolidação por responsável.
+1. **Resumo:** 6 KPIs (`Total Receitas`, `Total Gastos`, `Saldo Líquido`, `Fatura Total Cartões`, `Saldo Devedor Dívidas`, `Patrimônio Investido`), 10 categorias com tetos editáveis inline (total padrão `R$ 10.900,00`, preservando foco ao editar), regra **anti-duplicidade** (despesas da Aba 2 com `Cartão de Crédito` não somam novamente no Resumo; entram via Aba 3/projeção), comparativo por pessoa (`Ana`, `Giovanni`, `Conjunto`) e 3 gráficos (sendo *Gasto Real vs. Teto* em barras horizontais).
+2. **Entradas e Gastos:** Receitas e Despesas filtradas por `Mês`/`Ano`/`Visualização` (com opção *"Mostrar todos os lançamentos"* via `rerender` local, busca textual e filtro por status, ordenadas por data decrescente), projeção de parcelas de crédito no mês, ação rápida de 1 clique (*Marcar como Pago/Recebido*), `Desfazer` ao excluir, aviso contextual ao selecionar `Cartão de Crédito`, CRUD completo e totalizadores brutos.
+3. **Cartão de Crédito:** Limites e faturas (`Fatura Atual`, `Limite Comprometido`, `Limite Disponível`), lançamentos parcelados ordenados por data decrescente, consolidação por responsável e botão **Avançar Mês das Parcelas** (`Ativa` +1; `À Vista` ou parcela final → `Quitada`) com opção `Desfazer`.
+4. **Dívidas Ativas:** Cálculo de Saldo Devedor por Valor Presente (`taxa == 0 ? parcela * restantes : parcela * (1 - (1 + taxa)^(-restantes)) / taxa`), ação rápida `+1 parcela paga` na linha e consolidação por responsável.
 5. **Investimentos:** Rendimento bruto, rentabilidade e `% da Carteira` calculado sempre sobre o patrimônio total de todos os ativos.
-6. **Planejamento:** Provisões anuais (itens `Guardando` alimentam `Provisões e Reservas` no Resumo; `Total Já Reservado` exclui `Pago`) e Assinaturas recorrentes (`Mensal`/`Anual`, totais considerando apenas `Ativa`).
+6. **Planejamento:** Provisões anuais (itens `Guardando` alimentam `Provisões e Reservas` no Resumo; `Total Já Reservado` exclui `Pago`) e Assinaturas recorrentes (`Mensal`/`Anual`, com `categoria` e `formaPagamento` padronizados via `select`, totais considerando apenas `Ativa`).
 7. **Metas e Patrimônio:** Metas com status automático (`Concluída`, `Atrasada`, `Em Andamento`), consolidação por responsável, evolução patrimonial histórica ordenada e botão **Registrar Snapshot do Mês Atual**.
 
 ---
@@ -95,9 +96,9 @@ Ao atuar em tarefas específicas, adote rigorosamente as diretrizes do especiali
 
 ### 2.4 Agente Especialista em Modelagem de Banco & Evolução de Persistência
 - **Escopo:** evolução futura de `localStorage` para persistência em nuvem compatível com Vercel.
-- **Diagnóstico atual:** o estado completo (`version: 1`) reside em `localStorage` por dispositivo (sem sincronização automática PC ↔ celular; backups via Exportar/Importar JSON). SQLite em arquivo local **não persiste** em funções serverless da Vercel.
-- **Estratégia recomendada em 2 fases:**
-  - **Fase 1 — State Store Cloud (Menor atrito, sincronização imediata):** conectar **Neon (PostgreSQL)** (`DATABASE_URL`) ou **Upstash Redis** via Vercel Storage e expor `GET /api/state` e `PUT /api/state` autenticados, reutilizando `validateImport` como validador de schema e isolando registros por `app_mode` (`production` vs `test`), com fallback para `localStorage` quando não houver banco configurado.
+- **Diagnóstico atual:** o estado completo (`version: 1`) reside em `localStorage` por dispositivo e sincroniza automaticamente com **PostgreSQL (Neon)** quando `POSTGRES_URL` / `DATABASE_URL` está configurada (`server/db.js`, tabela `ofm_app_state` em `sql/schema.sql`, rotas `GET/PUT /api/state`). SQLite em arquivo local **não persiste** em funções serverless da Vercel.
+- **Estratégia em 2 fases:**
+  - **Fase 1 — State Store Cloud (Implementada):** conectada a **Neon (PostgreSQL)** (`POSTGRES_URL` / `DATABASE_URL`) expondo `GET /api/state` e `PUT /api/state` autenticados, reutilizando `validateImport` como validador de schema e isolando registros por `app_mode` (`production` vs `test`), com fallback automático para `localStorage` quando não houver banco configurado.
   - **Fase 2 — Modelo Relacional Normalizado (SQL):** ao evoluir para CRUD por registro e auditoria multiusuário, modelar em PostgreSQL (Neon) ou libSQL (Turso) com as seguintes entidades e tipos:
     - `profiles`: `id` (`Ana`, `Giovanni`, `Conjunto`), `display_name`.
     - `category_budgets`: `(app_mode, category)` PK, `limit_amount NUMERIC(14,2) NOT NULL`.

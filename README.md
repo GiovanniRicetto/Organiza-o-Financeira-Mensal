@@ -4,12 +4,13 @@ Aplicação web/mobile de gestão financeira pessoal e familiar construída em *
 
 ## Recursos
 
-- **7 módulos integrados:** Resumo Executivo, Entradas e Gastos, Cartão de Crédito, Dívidas Ativas, Investimentos, Planejamento (Provisões e Assinaturas) e Metas e Patrimônio.
+- **7 módulos integrados:** Resumo Executivo (com gráfico horizontal *Gasto Real vs. Teto* e edição inline de tetos), Entradas e Gastos (com busca, filtro por status, ordenação cronológica e projeção de parcelas de cartão/dívidas), Cartão de Crédito, Dívidas Ativas, Investimentos, Planejamento (Provisões e Assinaturas) e Metas e Patrimônio.
+- **Produtividade e Usabilidade:** Botão `+` flutuante de inserção rápida, ações de 1 clique na tabela (*Marcar como Pago/Recebido*, `+1 parcela paga`), `Desfazer` (Undo) em exclusões e no avanço de parcelas, avisos contextuais anti-duplicidade para Cartão de Crédito e tour guiado de primeiro uso.
 - **Versão Produção vs. Versão Test:** Em produção (`APP_MODE=production`, padrão), o sistema inicia **sem dados pré-carregados** (apenas com os tetos padrão editáveis). Na versão de testes (`APP_MODE=test` / `npm run start:test`), são carregados os dados fictícios de exemplo (`seed.js`).
 - **Dark Mode automático:** O tema **Material Design 3** respeita automaticamente a preferência claro/escuro do dispositivo (`prefers-color-scheme: light | dark`), incluindo paleta dos gráficos.
-- **Persistência local e em nuvem (Vercel Postgres / Neon):** Armazenamento imediato em `localStorage` com sincronização automática em **PostgreSQL** (`GET/PUT /api/state`) quando `POSTGRES_URL` / `DATABASE_URL` estiver configurada na Vercel.
-- **Filtros globais persistentes:** Botão flutuante para escolher Mês Selecionado (`Janeiro` a `Dezembro`), Ano e Visualização (`Todos (Geral)`, `Ana`, `Giovanni`, `Conjunto`).
-- **Autenticação e Segurança:** Login obrigatório com hash `scrypt`, cookie de sessão `HttpOnly` / `SameSite=Strict` assinado via HMAC-SHA256, proteção CSRF por verificação de `Origin`, headers de segurança (`Helmet` com CSP estrita sem `unsafe-inline`) e rate limiting no endpoint de login.
+- **Persistência local e em nuvem (Vercel Postgres / Neon):** Armazenamento imediato em `localStorage` com sincronização automática em **PostgreSQL** (`GET/PUT /api/state`) e indicador de status no cabeçalho quando `POSTGRES_URL` / `DATABASE_URL` estiver configurada na Vercel.
+- **Filtros globais persistentes:** Botão flutuante para escolher Mês Selecionado (`Janeiro` a `Dezembro`, iniciando no mês corrente), Ano (com projeção automática de parcelas futuras) e Visualização (`Todos (Geral)`, `Ana`, `Giovanni`, `Conjunto`).
+- **Autenticação e Segurança:** Login obrigatório com hash `scrypt` e alternância de visibilidade da senha, cookie de sessão `HttpOnly` / `SameSite=Strict` assinado via HMAC-SHA256, proteção CSRF por verificação de `Origin`, headers de segurança (`Helmet` com CSP estrita sem `unsafe-inline`) e rate limiting no endpoint de login.
 
 ## Pré-requisitos e Instalação
 
