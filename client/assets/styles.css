@@ -709,6 +709,55 @@ md-dialog.md-form-dialog {
   font-weight: 500;
 }
 
+.form-hint {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--badge-warn-bg);
+  color: var(--badge-warn-fg);
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Tab Toolbar (Busca e Filtros Locais) */
+.tab-toolbar {
+  padding: 0.75rem 1rem;
+}
+
+.tab-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.toolbar-search-input,
+.toolbar-select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 8px;
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 0.88rem;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface-container-lowest);
+}
+
+.toolbar-search-input {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.toolbar-select {
+  flex: 0 1 180px;
+}
+
+.toolbar-search-input:focus,
+.toolbar-select:focus {
+  outline: none;
+  border: 2px solid var(--md-sys-color-primary);
+}
+
 /* FAB & Speed-Dial MD3 */
 .fab-backdrop {
   position: fixed;
@@ -797,6 +846,10 @@ md-dialog.md-form-dialog {
 }
 
 .toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
   background: var(--md-sys-color-inverse-surface);
   color: var(--md-sys-color-inverse-on-surface);
   padding: 0.75rem 1.05rem;
@@ -804,6 +857,24 @@ md-dialog.md-form-dialog {
   font-size: 0.875rem;
   font-weight: 500;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.toast-action {
+  background: transparent;
+  border: none;
+  color: var(--md-sys-color-primary-container);
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+}
+
+.toast-action:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .toast.error {
@@ -958,11 +1029,25 @@ md-dialog.help-dialog {
 }
 
 @media (max-width: 600px) {
+  .app-header {
+    position: static;
+  }
+
   .header-top,
   .filters-bar,
   .app-main {
     padding-left: 0.85rem;
     padding-right: 0.85rem;
+  }
+
+  .header-actions {
+    width: 100%;
+    gap: 0.4rem;
+  }
+
+  .header-actions md-outlined-button {
+    --md-outlined-button-container-height: 34px;
+    font-size: 0.78rem;
   }
 
   .kpi-grid {

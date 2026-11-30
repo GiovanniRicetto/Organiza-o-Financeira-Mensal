@@ -54,6 +54,7 @@ export function render(container, { state, filters, setState }) {
             step: '0.01',
             min: '0',
             'aria-label': `Meta para ${r.categoria}`,
+            'data-teto-cat': r.categoria,
             value: r.teto.toFixed(2),
             onChange: (e) => {
               const num = Number(e.target.value);
@@ -66,6 +67,12 @@ export function render(container, { state, filters, setState }) {
                 ...prev,
                 tetos: { ...prev.tetos, [r.categoria]: rounded }
               }));
+              requestAnimationFrame(() => {
+                const nextInput = document.querySelector(`[data-teto-cat="${CSS.escape(r.categoria)}"]`);
+                if (nextInput && document.activeElement === document.body) {
+                  nextInput.focus();
+                }
+              });
             }
           }),
         renderTotal: (t) => formatBRL(t.teto)
@@ -97,7 +104,7 @@ export function render(container, { state, filters, setState }) {
         'div',
         null,
         h('h2', { className: 'section-title' }, 'RESUMO DE GASTOS POR CATEGORIA'),
-        h('p', { className: 'section-subtitle' }, 'Sem duplicar compras no cartão de crédito; Dívidas e Provisões integradas automaticamente.')
+        h('p', { className: 'section-subtitle' }, 'Receitas e despesas do mês filtrado (sem duplicar Cartão de Crédito); faturas de Cartão, Dívidas e Provisões refletem a posição atual.')
       )
     ),
     catTable
@@ -158,6 +165,7 @@ export function render(container, { state, filters, setState }) {
 
   renderGroupedBarChart(barTetoCanvas, {
     labels: catResumo.rows.map((r) => r.categoria),
+    horizontal: true,
     datasets: [
       { label: 'Gasto Real (R$)', data: catResumo.rows.map((r) => r.totalGasto), color: theme.primary },
       { label: 'Meta / Teto (R$)', data: catResumo.rows.map((r) => r.teto), color: theme.muted }

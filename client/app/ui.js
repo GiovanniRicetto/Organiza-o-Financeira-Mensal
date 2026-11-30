@@ -1,4 +1,4 @@
-import { formatBRL, formatPct } from './format.js';
+import { formatBRL, formatPct, parseISODateParts } from './format.js';
 import { MESES } from './schema.js';
 import { progressLevel } from './calc.js';
 
@@ -130,10 +130,11 @@ export function dataTable({
   totalRow = null,
   extraFooterRows = [],
   emptyText = 'Nenhum registro encontrado para o filtro atual.',
+  extraActions = [],
   onEdit = null,
   onDelete = null
 }) {
-  const hasActions = Boolean(onEdit || onDelete);
+  const hasActions = Boolean(onEdit || onDelete || extraActions.length > 0);
 
   const headerCells = columns.map((col) =>
     h('th', { className: col.align === 'num' ? 'num' : null }, col.label)
@@ -159,6 +160,13 @@ export function dataTable({
       });
       if (hasActions) {
         const actionBtns = [];
+        for (const act of extraActions) {
+          if (!act.isVisible || act.isVisible(row)) {
+            const label = typeof act.label === 'function' ? act.label(row) : act.label;
+            const iconName = typeof act.icon === 'function' ? act.icon(row) : act.icon;
+            actionBtns.push(iconButton(iconName, label, () => act.onClick(row)));
+          }
+        }
         if (onEdit) {
           actionBtns.push(iconButton('edit', 'Editar', () => onEdit(row)));
         }
@@ -208,12 +216,19 @@ export function dataTable({
 /**
  * Abre um formulário modal usando md-dialog e retorna Promise<object|null>.
  */
-export function openForm({ title, fields, values = {}, onFieldChange = null, validate = null }) {
+export function openForm({ title, fields, values = {}, initialHint = '', onFieldChange = null, validate = null }) {
   return new Promise((resolve) => {
+    const openerEl = document.activeElement;
     const dialog = h('md-dialog', { className: 'md-form-dialog' });
+    const hintEl = h('p', { className: 'form-hint', hidden: !initialHint }, initialHint);
     const errorEl = h('p', { className: 'form-error', hidden: true });
     const inputs = new Map();
     const pendingSelectValues = [];
+
+    const setHint = (msg = '') => {
+      hintEl.textContent = msg;
+      hintEl.hidden = !msg;
+    };
 
     let settled = false;
     let submittedResult = null;
@@ -258,7 +273,7 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
         inputs.set(field.name, selectEl);
 
         if (onFieldChange) {
-          selectEl.addEventListener('change', () => onFieldChange(field.name, selectEl.value, inputs));
+          selectEl.addEventListener('change', () => onFieldChange(field.name, selectEl.value, inputs, setHint));
         }
         return selectEl;
       }
@@ -274,7 +289,7 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
         inputs.set(field.name, nativeInput);
 
         if (onFieldChange) {
-          nativeInput.addEventListener('change', () => onFieldChange(field.name, nativeInput.value, inputs));
+          nativeInput.addEventListener('change', () => onFieldChange(field.name, nativeInput.value, inputs, setHint));
         }
 
         return h(
@@ -324,8 +339,15 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
       const tf = h('md-outlined-text-field', attrs);
       inputs.set(field.name, tf);
 
+      tf.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          tf.closest('form')?.requestSubmit?.();
+        }
+      });
+
       if (onFieldChange) {
-        tf.addEventListener('change', () => onFieldChange(field.name, tf.value, inputs));
+        tf.addEventListener('change', () => onFieldChange(field.name, tf.value, inputs, setHint));
       }
       return tf;
     });
@@ -387,6 +409,20 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
                 return;
               }
               out[field.name] = num;
+            } else if (field.type === 'date') {
+              const str = String(rawVal ?? '').trim();
+              if (str && !parseISODateParts(str)) {
+                showValidationError(`Data inválida em "${field.label}".`, el);
+                return;
+              }
+              out[field.name] = str;
+            } else if (field.type === 'month') {
+              const str = String(rawVal ?? '').trim();
+              if (str && !/^\d{4}-(0[1-9]|1[0-2])$/.test(str)) {
+                showValidationError(`Mês/Ano inválido em "${field.label}".`, el);
+                return;
+              }
+              out[field.name] = str;
             } else {
               out[field.name] = String(rawVal ?? '').trim();
             }
@@ -406,6 +442,7 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
         }
       },
       ...formFields,
+      hintEl,
       errorEl,
       h(
         'div',
@@ -433,6 +470,7 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
     dialog.addEventListener('closed', () => {
       finish(submittedResult);
       dialog.remove();
+      openerEl?.focus?.();
     });
 
     document.body.appendChild(dialog);
@@ -457,6 +495,7 @@ export function openForm({ title, fields, values = {}, onFieldChange = null, val
  */
 export function confirmDialog(title, message, confirmLabel = 'Confirmar') {
   return new Promise((resolve) => {
+    const openerEl = document.activeElement;
     const dialog = h('md-dialog', { className: 'md-form-dialog' });
     let settled = false;
     let confirmed = false;
@@ -493,6 +532,7 @@ export function confirmDialog(title, message, confirmLabel = 'Confirmar') {
     dialog.addEventListener('closed', () => {
       finish(confirmed);
       dialog.remove();
+      openerEl?.focus?.();
     });
 
     document.body.appendChild(dialog);
@@ -501,14 +541,39 @@ export function confirmDialog(title, message, confirmLabel = 'Confirmar') {
 }
 
 /**
- * Exibe uma notificação estilo Snackbar MD3.
+ * Exibe uma notificação estilo Snackbar MD3 com suporte opcional a botão de ação (ex.: Desfazer).
  */
-export function toast(message, type = 'info') {
+export function toast(message, typeOrOptions = 'info') {
   const region = document.getElementById('toast-region');
   if (!region) return;
-  const el = h('div', { className: type === 'error' ? 'toast error' : 'toast' }, message);
+  const opts = typeof typeOrOptions === 'string' ? { type: typeOrOptions } : (typeOrOptions || {});
+  const type = opts.type || 'info';
+  const duration = opts.duration || (opts.onAction ? 6000 : 3500);
+
+  const actionBtn =
+    opts.actionLabel && typeof opts.onAction === 'function'
+      ? h(
+          'button',
+          {
+            type: 'button',
+            className: 'toast-action',
+            onClick: () => {
+              opts.onAction();
+              el.remove();
+            }
+          },
+          opts.actionLabel
+        )
+      : null;
+
+  const el = h(
+    'div',
+    { className: type === 'error' ? 'toast error' : 'toast' },
+    h('span', null, message),
+    actionBtn
+  );
   region.appendChild(el);
   setTimeout(() => {
     el.remove();
-  }, 3500);
+  }, duration);
 }

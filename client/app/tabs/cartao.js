@@ -20,7 +20,8 @@ export function render(container, { state, filters, setState }) {
 
   const lancamentosFiltrados = state.lancamentos
     .filter((l) => matchVisao(l.responsavel, filters.visao))
-    .map(lancamentoCalc);
+    .map(lancamentoCalc)
+    .sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
 
   const totalValorCompra = lancamentosFiltrados.reduce((acc, l) => acc + l.valorTotal, 0);
   const totalNaFatura = lancamentosFiltrados.reduce((acc, l) => acc + l.valorNaFatura, 0);
@@ -191,11 +192,18 @@ export function render(container, { state, filters, setState }) {
               'Avançar Mês'
             );
             if (!ok) return;
+            const anterior = state.lancamentos;
             setState((prev) => ({
               ...prev,
               lancamentos: avancarMesParcelas(prev.lancamentos)
             }));
-            toast('Parcelas avançadas em +1 mês.');
+            toast('Parcelas avançadas em +1 mês.', {
+              actionLabel: 'Desfazer',
+              onAction: () => {
+                setState((prev) => ({ ...prev, lancamentos: anterior }));
+                toast('Avanço de parcelas desfeito.');
+              }
+            });
           }
         }),
         mdButton({ variant: 'filled', label: 'Novo Lançamento', icon: 'add', onClick: () => abrirFormLancamento() })

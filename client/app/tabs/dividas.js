@@ -86,6 +86,26 @@ export function render(container, { state, filters, setState }) {
       ],
       rows: resumo.rows,
       totalRow: resumo.total,
+      extraActions: [
+        {
+          icon: 'exposure_plus_1',
+          label: 'Registrar +1 parcela paga',
+          isVisible: (d) => d.status !== 'Quitada' && d.parcelasPagas < d.parcelasTotais,
+          onClick: (d) => {
+            const pagas = d.parcelasPagas + 1;
+            const quitada = pagas >= d.parcelasTotais;
+            setState((prev) => ({
+              ...prev,
+              dividas: prev.dividas.map((item) =>
+                item.id === d.id
+                  ? { ...item, parcelasPagas: pagas, status: quitada ? 'Quitada' : item.status }
+                  : item
+              )
+            }));
+            toast(quitada ? `Dívida "${d.credor}" quitada!` : `Parcela ${pagas}/${d.parcelasTotais} registrada.`);
+          }
+        }
+      ],
       onEdit: (d) => abrirFormDivida(d),
       onDelete: async (d) => {
         const ok = await confirmDialog('Excluir Dívida', `Deseja excluir "${d.credor} — ${d.tipo}"?`, 'Excluir');

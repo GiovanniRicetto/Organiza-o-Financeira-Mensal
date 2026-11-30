@@ -22,7 +22,7 @@ const MAX_ROWS = 5000;
 const MAX_STR = 200;
 
 export const DEFAULT_FILTERS = {
-  mes: 12,
+  mes: new Date().getMonth() + 1,
   ano: 'todos',
   visao: 'Todos'
 };

@@ -1,6 +1,8 @@
 import { formatBRL, monthName } from '../format.js';
 import {
   RESPONSAVEIS,
+  CATEGORIAS,
+  FORMAS_PAGAMENTO,
   STATUS_PROVISAO,
   PERIODICIDADES_ASSINATURA,
   STATUS_ASSINATURA
@@ -57,6 +59,7 @@ export function render(container, { state, filters, setState }) {
     const res = await openForm({
       title: existing ? 'Editar Assinatura' : 'Nova Assinatura',
       values: existing || {
+        categoria: CATEGORIAS[0],
         periodicidade: 'Mensal',
         formaPagamento: 'Cartão de Crédito',
         diaCobranca: 10,
@@ -65,10 +68,10 @@ export function render(container, { state, filters, setState }) {
       },
       fields: [
         { name: 'servico', label: 'Serviço / Assinatura', type: 'text' },
-        { name: 'categoria', label: 'Categoria', type: 'text' },
+        { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS },
         { name: 'periodicidade', label: 'Periodicidade', type: 'select', options: PERIODICIDADES_ASSINATURA },
         { name: 'valor', label: 'Valor da Cobrança (R$)', type: 'money', min: 0 },
-        { name: 'formaPagamento', label: 'Forma de Pagamento / Cartão', type: 'text' },
+        { name: 'formaPagamento', label: 'Forma de Pagamento', type: 'select', options: FORMAS_PAGAMENTO },
         { name: 'diaCobranca', label: 'Dia Cobrança', type: 'int', min: 1, max: 31 },
         { name: 'status', label: 'Status', type: 'select', options: STATUS_ASSINATURA },
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS }

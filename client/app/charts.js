@@ -113,8 +113,20 @@ export function renderDoughnutChart(canvas, { labels, values }) {
   });
 }
 
-export function renderGroupedBarChart(canvas, { labels, datasets }) {
+export function renderGroupedBarChart(canvas, { labels, datasets, horizontal = false }) {
   const theme = getThemeColors();
+  const valueScale = {
+    beginAtZero: true,
+    ticks: {
+      color: theme.text,
+      callback: (val) => formatBRL(Number(val))
+    },
+    grid: { color: theme.grid }
+  };
+  const categoryScale = {
+    ticks: { color: theme.text },
+    grid: { color: theme.grid }
+  };
   return createChart(canvas, {
     type: 'bar',
     data: {
@@ -127,26 +139,16 @@ export function renderGroupedBarChart(canvas, { labels, datasets }) {
       }))
     },
     options: {
+      indexAxis: horizontal ? 'y' : 'x',
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
         legend: { position: 'bottom', labels: { color: theme.text } },
         tooltip: brlTooltipCallback()
       },
-      scales: {
-        x: {
-          ticks: { color: theme.text },
-          grid: { color: theme.grid }
-        },
-        y: {
-          beginAtZero: true,
-          ticks: {
-            color: theme.text,
-            callback: (val) => formatBRL(Number(val))
-          },
-          grid: { color: theme.grid }
-        }
-      }
+      scales: horizontal
+        ? { x: valueScale, y: categoryScale }
+        : { x: categoryScale, y: valueScale }
     }
   });
 }

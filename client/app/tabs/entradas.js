@@ -12,17 +12,47 @@ import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
 
 let mostrarTodos = false;
+let buscaTexto = '';
+let statusFiltro = 'Todos';
 
-export function render(container, { state, filters, setState }) {
+function sortByDateDesc(a, b) {
+  return String(b.data || '').localeCompare(String(a.data || ''));
+}
+
+function matchBuscaEStatus(item, texto, status) {
+  if (status && status !== 'Todos' && item.status !== status) {
+    return false;
+  }
+  if (texto) {
+    const q = texto.toLowerCase();
+    const desc = String(item.descricao || '').toLowerCase();
+    const cat = String(item.categoria || '').toLowerCase();
+    return desc.includes(q) || cat.includes(q);
+  }
+  return true;
+}
+
+export function render(container, { state, filters, setState, rerender }) {
   const mesLabel = monthName(filters.mes).toUpperCase();
   const totais = totaisAba2(state, filters);
 
-  const receitasFiltradas = state.receitas.filter(
-    (r) => matchVisao(r.responsavel, filters.visao) && (mostrarTodos || matchPeriodo(r, filters))
-  );
-  const despesasFiltradas = state.despesas.filter(
-    (d) => matchVisao(d.responsavel, filters.visao) && (mostrarTodos || matchPeriodo(d, filters))
-  );
+  const receitasFiltradas = state.receitas
+    .filter(
+      (r) =>
+        matchVisao(r.responsavel, filters.visao) &&
+        (mostrarTodos || matchPeriodo(r, filters)) &&
+        matchBuscaEStatus(r, buscaTexto, statusFiltro)
+    )
+    .sort(sortByDateDesc);
+
+  const despesasFiltradas = state.despesas
+    .filter(
+      (d) =>
+        matchVisao(d.responsavel, filters.visao) &&
+        (mostrarTodos || matchPeriodo(d, filters)) &&
+        matchBuscaEStatus(d, buscaTexto, statusFiltro)
+    )
+    .sort(sortByDateDesc);
 
   const syncMesAnoFromDate = async (fieldName, val, inputs) => {
     if (fieldName !== 'data') return;
@@ -82,12 +112,28 @@ export function render(container, { state, filters, setState }) {
     }
   };
 
+  const handleDespesaFieldChange = async (fieldName, val, inputs, setHint) => {
+    await syncMesAnoFromDate(fieldName, val, inputs);
+    if (fieldName === 'formaPagamento' && setHint) {
+      setHint(
+        val === 'Cartão de Crédito'
+          ? 'Aviso: despesas marcadas como "Cartão de Crédito" não somam no Resumo para evitar duplicidade. Para compor a fatura e o Resumo, lance na aba Cartão de Crédito.'
+          : ''
+      );
+    }
+  };
+
   const abrirFormDespesa = async (existing = null) => {
     const defaultDate = existing?.data || todayISO();
     const parts = parseISODateParts(defaultDate) || { mes: filters.mes, ano: new Date().getFullYear() };
+    const initialForma = existing?.formaPagamento || 'PIX';
 
     const res = await openForm({
       title: existing ? 'Editar Despesa' : 'Nova Despesa',
+      initialHint:
+        initialForma === 'Cartão de Crédito'
+          ? 'Aviso: despesas marcadas como "Cartão de Crédito" não somam no Resumo para evitar duplicidade. Para compor a fatura e o Resumo, lance na aba Cartão de Crédito.'
+          : '',
       values: existing || {
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto',
         data: defaultDate,
@@ -97,7 +143,7 @@ export function render(container, { state, filters, setState }) {
         mesRef: parts.mes,
         anoRef: parts.ano
       },
-      onFieldChange: syncMesAnoFromDate,
+      onFieldChange: handleDespesaFieldChange,
       fields: [
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS },
         { name: 'data', label: 'Data', type: 'date' },
@@ -131,10 +177,51 @@ export function render(container, { state, filters, setState }) {
   checkboxEl.checked = mostrarTodos;
   checkboxEl.addEventListener('change', (e) => {
     mostrarTodos = Boolean(e.target.checked);
-    setState((prev) => prev);
+    rerender();
   });
 
   const filterToggle = h('label', { className: 'checkbox-inline' }, checkboxEl, 'Mostrar todos os lançamentos');
+
+  const searchInput = h('input', {
+    type: 'search',
+    className: 'toolbar-search-input',
+    placeholder: 'Buscar por descrição ou categoria...',
+    'aria-label': 'Buscar lançamentos',
+    value: buscaTexto,
+    onInput: (e) => {
+      buscaTexto = e.target.value;
+      const pos = e.target.selectionStart;
+      rerender();
+      requestAnimationFrame(() => {
+        const el = document.querySelector('.toolbar-search-input');
+        if (el) {
+          el.focus();
+          if (typeof pos === 'number') el.setSelectionRange(pos, pos);
+        }
+      });
+    }
+  });
+
+  const statusSelect = h(
+    'select',
+    {
+      className: 'toolbar-select',
+      'aria-label': 'Filtrar por status',
+      onChange: (e) => {
+        statusFiltro = e.target.value;
+        rerender();
+      }
+    },
+    ['Todos', 'Pago', 'Recebido', 'Pendente', 'Atrasado'].map((st) =>
+      h('option', { value: st, selected: statusFiltro === st }, st === 'Todos' ? 'Todos os status' : st)
+    )
+  );
+
+  const toolbarSection = h(
+    'section',
+    { className: 'section-card tab-toolbar' },
+    h('div', { className: 'tab-toolbar-row' }, searchInput, statusSelect, filterToggle)
+  );
 
   // Tabela 1 — RECEITAS E ENTRADAS
   const receitasSection = h(
@@ -152,7 +239,6 @@ export function render(container, { state, filters, setState }) {
       h(
         'div',
         { className: 'section-actions' },
-        filterToggle,
         h('span', { className: 'header-kpi-pill' }, `TOTAL RECEITAS (MÊS): ${formatBRL(totais.totalReceitas)}`),
         mdButton({ variant: 'filled', label: 'Nova Receita', icon: 'add', onClick: () => abrirFormReceita() })
       )
@@ -168,15 +254,36 @@ export function render(container, { state, filters, setState }) {
         { key: 'mesRef', label: 'Mês Ref.', render: (r) => `${monthName(r.mesRef)}/${r.anoRef}` }
       ],
       rows: receitasFiltradas,
+      extraActions: [
+        {
+          icon: 'check_circle',
+          label: 'Marcar como Recebido',
+          isVisible: (r) => r.status !== 'Recebido',
+          onClick: (r) => {
+            setState((prev) => ({
+              ...prev,
+              receitas: prev.receitas.map((item) => (item.id === r.id ? { ...item, status: 'Recebido' } : item))
+            }));
+            toast(`"${r.descricao}" marcada como Recebido.`);
+          }
+        }
+      ],
       onEdit: (r) => abrirFormReceita(r),
       onDelete: async (r) => {
         const ok = await confirmDialog('Excluir Receita', `Deseja excluir "${r.descricao}" (${formatBRL(r.valor)})?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.receitas;
         setState((prev) => ({
           ...prev,
           receitas: prev.receitas.filter((item) => item.id !== r.id)
         }));
-        toast('Receita excluída.');
+        toast('Receita excluída.', {
+          actionLabel: 'Desfazer',
+          onAction: () => {
+            setState((prev) => ({ ...prev, receitas: snapshot }));
+            toast('Exclusão desfeita.');
+          }
+        });
       }
     })
   );
@@ -208,18 +315,39 @@ export function render(container, { state, filters, setState }) {
         { key: 'mesRef', label: 'Mês Ref.', render: (r) => `${monthName(r.mesRef)}/${r.anoRef}` }
       ],
       rows: despesasFiltradas,
+      extraActions: [
+        {
+          icon: 'check_circle',
+          label: 'Marcar como Pago',
+          isVisible: (d) => d.status !== 'Pago',
+          onClick: (d) => {
+            setState((prev) => ({
+              ...prev,
+              despesas: prev.despesas.map((item) => (item.id === d.id ? { ...item, status: 'Pago' } : item))
+            }));
+            toast(`"${d.descricao}" marcada como Pago.`);
+          }
+        }
+      ],
       onEdit: (d) => abrirFormDespesa(d),
       onDelete: async (d) => {
         const ok = await confirmDialog('Excluir Despesa', `Deseja excluir "${d.descricao}" (${formatBRL(d.valor)})?`, 'Excluir');
         if (!ok) return;
+        const snapshot = state.despesas;
         setState((prev) => ({
           ...prev,
           despesas: prev.despesas.filter((item) => item.id !== d.id)
         }));
-        toast('Despesa excluída.');
+        toast('Despesa excluída.', {
+          actionLabel: 'Desfazer',
+          onAction: () => {
+            setState((prev) => ({ ...prev, despesas: snapshot }));
+            toast('Exclusão desfeita.');
+          }
+        });
       }
     })
   );
 
-  container.append(receitasSection, despesasSection);
+  container.append(toolbarSection, receitasSection, despesasSection);
 }

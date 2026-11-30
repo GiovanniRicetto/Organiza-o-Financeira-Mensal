@@ -3,6 +3,7 @@ import {
   CATEGORIAS,
   CATEGORIAS_RECEITA,
   STATUS_RECEITA,
+  STATUS_DESPESA,
   FORMAS_PAGAMENTO,
   CLASSES_ATIVO,
   PERIODICIDADES_ASSINATURA
@@ -114,13 +115,24 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
         categoria: 'Alimentação',
         formaPagamento: 'PIX',
         responsavel: defaultResp,
-        data: defaultDate
+        data: defaultDate,
+        status: 'Pago'
+      },
+      onFieldChange: (fieldName, val, _inputs, setHint) => {
+        if (fieldName === 'formaPagamento') {
+          setHint(
+            val === 'Cartão de Crédito'
+              ? 'Aviso: despesas em "Cartão de Crédito" não somam no Resumo para evitar duplicidade. Para compor a fatura e o Resumo, use "Compra no Cartão".'
+              : ''
+          );
+        }
       },
       fields: [
         { name: 'descricao', label: 'Descrição do Gasto', type: 'text' },
         { name: 'valor', label: 'Valor (R$)', type: 'money', min: 0 },
         { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS },
         { name: 'formaPagamento', label: 'Forma de Pagamento', type: 'select', options: FORMAS_PAGAMENTO },
+        { name: 'status', label: 'Status', type: 'select', options: STATUS_DESPESA },
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS },
         { name: 'data', label: 'Data', type: 'date' }
       ]

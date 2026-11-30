@@ -104,6 +104,7 @@ export function startApp({
 
   async function pushCloudState(snapshot) {
     if (!cloudEnabled) return;
+    setStoragePill('Banco: Sincronizando...');
     try {
       const res = await fetch('/api/state', {
         method: 'PUT',
@@ -115,9 +116,14 @@ export function startApp({
         return;
       }
       if (!res.ok) {
+        setStoragePill('Banco: Erro ao sincronizar');
         toast('Erro ao salvar no banco na nuvem; cópia local mantida.', 'error');
+        return;
       }
+      const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      setStoragePill(`Banco: Postgres (${nowStr})`);
     } catch {
+      setStoragePill('Armazenamento: Local (offline)');
       toast('Sem conexão com o banco na nuvem; alteração salva localmente.', 'error');
     }
   }
@@ -274,6 +280,7 @@ export function startApp({
       state,
       filters,
       setState,
+      rerender: renderCurrentTab,
       today: new Date()
     });
   }
