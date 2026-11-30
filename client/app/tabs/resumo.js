@@ -3,8 +3,8 @@ import { gastosPorCategoria, kpis, comparativoPorPessoa } from '../calc.js';
 import { h, icon, dataTable, progressBar, moneySpan } from '../ui.js';
 import { renderDoughnutChart, renderGroupedBarChart, getThemeColors } from '../charts.js';
 
-export function render(container, { state, filters, setState }) {
-  const k = kpis(state, filters);
+export function render(container, { state, filters, setState, today }) {
+  const k = kpis(state, filters, today);
   const catResumo = gastosPorCategoria(state, filters);
   const comp = comparativoPorPessoa(state, filters);
   const mesLabel = monthName(filters.mes).toUpperCase();
@@ -136,7 +136,12 @@ export function render(container, { state, filters, setState }) {
     h(
       'div',
       { className: 'section-header' },
-      h('h2', { className: 'section-title' }, 'COMPARATIVO MENSAL POR PESSOA (MÊS SELECIONADO)')
+      h(
+        'div',
+        null,
+        h('h2', { className: 'section-title' }, `COMPARATIVO MENSAL POR PESSOA (${mesLabel}/${filters.ano})`),
+        h('p', { className: 'section-subtitle' }, 'Compara Ana, Giovanni e Conjunto no mês e ano selecionados.')
+      )
     ),
     compTable
   );

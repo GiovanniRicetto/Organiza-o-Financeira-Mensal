@@ -453,6 +453,28 @@ describe('calc.js', () => {
     const proj2027 = projetarDespesasCreditoAno(state, { mes: 1, ano: 2027, visao: 'Todos' });
     assert.equal(proj2027.filter((r) => r.origem === 'cartao').length, 2);
     assert.equal(proj2027.filter((r) => r.origem === 'divida').length, 12);
+
+    // Resumo de dívidas projetado por mês/ano (antes do início, durante e após quitação em Fev/2028)
+    const todayRef = new Date(2026, 10, 30);
+    const divAntes = resumoDividas(state, 'Todos', { mes: 10, ano: 2026, visao: 'Todos' }, todayRef);
+    assert.equal(divAntes.rows[0].statusEfetivo, 'Futura');
+    assertMoney(divAntes.total.saldoDevedor, 0);
+    assertMoney(divAntes.total.valorParcela, 0);
+
+    const divNov26 = resumoDividas(state, 'Todos', fNov26, todayRef);
+    assert.equal(divNov26.rows[0].parcelasPagas, 0);
+    assert.equal(divNov26.rows[0].parcelasRestantes, 15);
+    assertMoney(divNov26.total.valorParcela, 300);
+
+    const divJan27 = resumoDividas(state, 'Todos', fJan27, todayRef);
+    assert.equal(divJan27.rows[0].parcelasPagas, 2);
+    assert.equal(divJan27.rows[0].parcelasRestantes, 13);
+    assert.ok(divJan27.total.saldoDevedor < divNov26.total.saldoDevedor);
+
+    const divFev28 = resumoDividas(state, 'Todos', { mes: 2, ano: 2028, visao: 'Todos' }, todayRef);
+    assert.equal(divFev28.rows[0].statusEfetivo, 'Quitada');
+    assertMoney(divFev28.total.saldoDevedor, 0);
+    assertMoney(divFev28.total.valorParcela, 0);
   });
 
   it('ordena por data decrescente e filtra por busca textual e status', () => {

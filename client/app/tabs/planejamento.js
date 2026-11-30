@@ -10,7 +10,8 @@ import {
 import {
   resumoProvisoes,
   resumoAssinaturas,
-  planejamentoPorResponsavel
+  planejamentoPorResponsavel,
+  matchVisao
 } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
@@ -19,6 +20,10 @@ export function render(container, { state, filters, setState }) {
   const prov = resumoProvisoes(state, filters.visao);
   const assins = resumoAssinaturas(state, filters.visao);
   const consResp = planejamentoPorResponsavel(state);
+  const mesAnoLabel = `${monthName(filters.mes)}/${filters.ano}`;
+  const previstoNoMes = prov.rows
+    .filter((p) => p.mesPrevisto === filters.mes)
+    .reduce((acc, p) => acc + p.valorAnual, 0);
 
   const abrirFormProvisao = async (existing = null) => {
     const res = await openForm({
@@ -119,12 +124,21 @@ export function render(container, { state, filters, setState }) {
       h('div', { className: 'summary-pill' }, 'Soma Anual: ', h('strong', null, formatBRL(prov.totais.anual))),
       h('div', { className: 'summary-pill' }, 'Provisão Mensal Total: ', h('strong', null, formatBRL(prov.totais.mensalTotal))),
       h('div', { className: 'summary-pill' }, 'Provisão Mensal Ativa (Guardando): ', h('strong', null, formatBRL(prov.totais.mensalAtiva))),
-      h('div', { className: 'summary-pill' }, 'Total Já Reservado: ', h('strong', null, formatBRL(prov.totais.reservado)))
+      h('div', { className: 'summary-pill' }, 'Total Já Reservado: ', h('strong', null, formatBRL(prov.totais.reservado))),
+      h('div', { className: 'summary-pill' }, `Previsto para ${mesAnoLabel}: `, h('strong', null, formatBRL(previstoNoMes)))
     ),
     dataTable({
       columns: [
         { key: 'descricao', label: 'Descrição', renderTotal: () => 'TOTAL PROVISÕES ANUAIS' },
-        { key: 'mesPrevisto', label: 'Mês Previsto', render: (r) => monthName(r.mesPrevisto), renderTotal: () => '' },
+        {
+          key: 'mesPrevisto',
+          label: 'Mês Previsto',
+          render: (r) =>
+            r.mesPrevisto === filters.mes
+              ? h('span', null, `${monthName(r.mesPrevisto)} `, badge('Em Andamento'))
+              : monthName(r.mesPrevisto),
+          renderTotal: () => ''
+        },
         { key: 'valorAnual', label: 'Valor Anual Estimado (R$)', align: 'num', render: (r) => formatBRL(r.valorAnual) },
         {
           key: 'provisaoMensal',
@@ -206,6 +220,17 @@ export function render(container, { state, filters, setState }) {
   );
 
   // Tabela 3 — CONSOLIDAÇÃO POR RESPONSÁVEL
+  const consRespRows = consResp.rows.filter((r) => matchVisao(r.responsavel, filters.visao));
+  const consRespTotal =
+    filters.visao === 'Todos'
+      ? consResp.total
+      : {
+          responsavel: `TOTAL (${filters.visao})`,
+          provisaoMensal: consRespRows.reduce((acc, r) => acc + r.provisaoMensal, 0),
+          assinaturasMensais: consRespRows.reduce((acc, r) => acc + r.assinaturasMensais, 0),
+          compromissoTotal: consRespRows.reduce((acc, r) => acc + r.compromissoTotal, 0)
+        };
+
   const secCons = h(
     'section',
     { className: 'section-card' },
@@ -217,8 +242,8 @@ export function render(container, { state, filters, setState }) {
         { key: 'assinaturasMensais', label: 'Assinaturas Mensais (R$)', align: 'num', render: (r) => formatBRL(r.assinaturasMensais) },
         { key: 'compromissoTotal', label: 'Compromisso Mensal Total (R$)', align: 'num', render: (r) => formatBRL(r.compromissoTotal) }
       ],
-      rows: consResp.rows,
-      totalRow: consResp.total
+      rows: consRespRows,
+      totalRow: consRespTotal
     })
   );
 

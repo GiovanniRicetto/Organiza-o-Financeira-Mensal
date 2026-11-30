@@ -352,44 +352,105 @@ export function faturaPorResponsavel(state, filters = null) {
   };
 }
 
-/**
- * Calcula parcelas restantes, % quitado e saldo devedor (VP financeiro) de uma dívida.
- */
-export function dividaCalc(d) {
-  const parcelasRestantes = Math.max(0, d.parcelasTotais - d.parcelasPagas);
-  const pctQuitado = d.parcelasTotais > 0 ? d.parcelasPagas / d.parcelasTotais : 0;
-
-  let saldoDevedor = 0;
-  if (d.status !== 'Quitada' && parcelasRestantes > 0) {
-    const taxa = d.taxaJuros;
-    if (!taxa || taxa === 0) {
-      saldoDevedor = d.valorParcela * parcelasRestantes;
-    } else {
-      saldoDevedor = d.valorParcela * (1 - Math.pow(1 + taxa, -parcelasRestantes)) / taxa;
-    }
+function calcVP(valorParcela, taxaJuros, restantes) {
+  if (restantes <= 0) return 0;
+  if (!taxaJuros || taxaJuros === 0) {
+    return valorParcela * restantes;
   }
+  return valorParcela * (1 - Math.pow(1 + taxaJuros, -restantes)) / taxaJuros;
+}
+
+/**
+ * Calcula parcelas restantes, % quitado e saldo devedor (VP financeiro) de uma dívida
+ * (opcionalmente projetado para o período selecionado em filters).
+ */
+export function dividaCalc(d, filters = null, today = new Date()) {
+  const baseRestantes = Math.max(0, d.parcelasTotais - d.parcelasPagas);
+  const basePct = d.parcelasTotais > 0 ? d.parcelasPagas / d.parcelasTotais : 0;
+
+  if (!filters || d.status === 'Quitada' || !parseISODateParts(d.dataInicio)) {
+    const ativo = d.status !== 'Quitada' && baseRestantes > 0;
+    const saldoDevedor = ativo ? calcVP(d.valorParcela, d.taxaJuros, baseRestantes) : 0;
+    return {
+      ...d,
+      parcelasRestantes: baseRestantes,
+      pctQuitado: basePct,
+      saldoDevedor,
+      valorParcelaEfetiva: ativo ? d.valorParcela : 0,
+      statusEfetivo: d.status
+    };
+  }
+
+  const parts = parseISODateParts(d.dataInicio);
+  const startTotal = parts.ano * 12 + (parts.mes - 1);
+  const endTotal = startTotal + d.parcelasTotais - 1;
+  const targetAno =
+    filters.ano !== undefined && filters.ano !== null && filters.ano !== 'todos' && filters.ano !== ''
+      ? Number(filters.ano)
+      : today.getFullYear();
+  const targetMes = Number(filters.mes) || (today.getMonth() + 1);
+  const targetTotal = targetAno * 12 + (targetMes - 1);
+  const todayTotal = today.getFullYear() * 12 + today.getMonth();
+
+  if (targetTotal < startTotal) {
+    return {
+      ...d,
+      parcelasPagas: 0,
+      parcelasRestantes: d.parcelasTotais,
+      pctQuitado: 0,
+      saldoDevedor: 0,
+      valorParcelaEfetiva: 0,
+      statusEfetivo: 'Futura'
+    };
+  }
+
+  if (targetTotal > endTotal) {
+    return {
+      ...d,
+      parcelasPagas: d.parcelasTotais,
+      parcelasRestantes: 0,
+      pctQuitado: 1,
+      saldoDevedor: 0,
+      valorParcelaEfetiva: 0,
+      statusEfetivo: 'Quitada'
+    };
+  }
+
+  let pagasPeriodo;
+  if (targetTotal >= todayTotal) {
+    const forward = Math.min(targetTotal - todayTotal, targetTotal - startTotal);
+    pagasPeriodo = Math.min(d.parcelasTotais, d.parcelasPagas + forward);
+  } else {
+    pagasPeriodo = Math.min(d.parcelasPagas, Math.max(0, targetTotal - startTotal));
+  }
+
+  const restantesPeriodo = Math.max(0, d.parcelasTotais - pagasPeriodo);
+  const ativo = restantesPeriodo > 0;
+  const statusEfetivo = !ativo
+    ? 'Quitada'
+    : (targetTotal === todayTotal ? d.status : 'Em dia');
 
   return {
     ...d,
-    parcelasRestantes,
-    pctQuitado,
-    saldoDevedor
+    parcelasPagas: pagasPeriodo,
+    parcelasRestantes: restantesPeriodo,
+    pctQuitado: d.parcelasTotais > 0 ? pagasPeriodo / d.parcelasTotais : 0,
+    saldoDevedor: ativo ? calcVP(d.valorParcela, d.taxaJuros, restantesPeriodo) : 0,
+    valorParcelaEfetiva: ativo ? d.valorParcela : 0,
+    statusEfetivo
   };
 }
 
 /**
- * Resumo de dívidas filtradas por visão.
+ * Resumo de dívidas filtradas por visão (e opcionalmente projetadas para filters).
  */
-export function resumoDividas(state, visao = 'Todos') {
+export function resumoDividas(state, visao = 'Todos', filters = null, today = new Date()) {
   const rows = state.dividas
     .filter((d) => matchVisao(d.responsavel, visao))
-    .map(dividaCalc);
+    .map((d) => dividaCalc(d, filters, today));
 
   const valorOriginal = rows.reduce((acc, d) => acc + d.valorOriginal, 0);
-  const valorParcela = rows.reduce(
-    (acc, d) => acc + (d.status !== 'Quitada' && d.parcelasRestantes > 0 ? d.valorParcela : 0),
-    0
-  );
+  const valorParcela = rows.reduce((acc, d) => acc + d.valorParcelaEfetiva, 0);
   const parcelasTotais = rows.reduce((acc, d) => acc + d.parcelasTotais, 0);
   const parcelasPagas = rows.reduce((acc, d) => acc + d.parcelasPagas, 0);
   const parcelasRestantes = rows.reduce((acc, d) => acc + d.parcelasRestantes, 0);
@@ -411,18 +472,15 @@ export function resumoDividas(state, visao = 'Todos') {
 }
 
 /**
- * Consolidação de dívidas por responsável (ignora filtro de visão).
+ * Consolidação de dívidas por responsável (opcionalmente filtrada por período).
  */
-export function dividasPorResponsavel(state) {
-  const all = state.dividas.map(dividaCalc);
+export function dividasPorResponsavel(state, filters = null, today = new Date()) {
+  const all = state.dividas.map((d) => dividaCalc(d, filters, today));
   const totalSaldo = all.reduce((acc, d) => acc + d.saldoDevedor, 0);
 
   const rows = RESPONSAVEIS.map((resp) => {
     const itens = all.filter((d) => d.responsavel === resp);
-    const parcelaMensal = itens.reduce(
-      (acc, d) => acc + (d.status !== 'Quitada' && d.parcelasRestantes > 0 ? d.valorParcela : 0),
-      0
-    );
+    const parcelaMensal = itens.reduce((acc, d) => acc + d.valorParcelaEfetiva, 0);
     const saldoDevedor = itens.reduce((acc, d) => acc + d.saldoDevedor, 0);
     const pctSaldo = totalSaldo > 0 ? saldoDevedor / totalSaldo : 0;
     return {
@@ -805,7 +863,7 @@ export function gastosPorCategoria(state, filters) {
 /**
  * Calcula os 6 KPIs principais da Aba 1 (Resumo).
  */
-export function kpis(state, filters) {
+export function kpis(state, filters, today = new Date()) {
   const visao = filters?.visao || 'Todos';
   const totalReceitas = state.receitas
     .filter((r) => matchPeriodo(r, filters) && matchVisao(r.responsavel, visao))
@@ -815,7 +873,7 @@ export function kpis(state, filters) {
   const totalGastos = catResumo.total.totalGasto;
   const saldoLiquido = totalReceitas - totalGastos;
   const faturaCartoes = resumoCartoes(state, visao, filters).total.faturaAtual;
-  const saldoDevedorDividas = resumoDividas(state, visao).total.saldoDevedor;
+  const saldoDevedorDividas = resumoDividas(state, visao, filters, today).total.saldoDevedor;
   const patrimonioInvestido = investimentosCalc(state, visao).total.saldoAtual;
 
   return {

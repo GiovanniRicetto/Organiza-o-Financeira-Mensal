@@ -339,6 +339,7 @@ md-tabs {
 /* Main */
 .app-main {
   max-width: 1400px;
+  width: 100%;
   margin: 0 auto;
   padding: 1.25rem 1.25rem 5.5rem;
   display: flex;
@@ -349,6 +350,8 @@ md-tabs {
 /* Elevated MD3 Cards */
 .section-card {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   background: var(--md-sys-color-surface-container-low);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 12px;
@@ -365,6 +368,10 @@ md-tabs {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.section-header > div {
+  min-width: 0;
 }
 
 .section-title {
@@ -406,6 +413,7 @@ md-tabs {
 
 .kpi-card {
   position: relative;
+  min-width: 0;
   background: var(--md-sys-color-surface-container-lowest);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 12px;
@@ -654,6 +662,8 @@ md-linear-progress.danger {
 }
 
 .chart-card {
+  min-width: 0;
+  max-width: 100%;
   background: var(--md-sys-color-surface-container-lowest);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 12px;
@@ -677,12 +687,13 @@ md-linear-progress.danger {
   width: 100%;
 }
 
-/* Two-column layout (Metas) */
+/* Layout Metas (evita estouro horizontal da tabela de 9 colunas) */
 .two-col-grid {
   display: grid;
-  grid-template-columns: 1.65fr 1fr;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
   align-items: start;
+  width: 100%;
 }
 
 .summary-pills {
@@ -1058,7 +1069,7 @@ md-dialog.help-dialog {
   .two-col-grid,
   .charts-grid,
   .charts-grid.three-col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1091,7 +1102,7 @@ md-dialog.help-dialog {
   }
 
   .kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .app-title {

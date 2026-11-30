@@ -1,12 +1,13 @@
 import { formatBRL, formatDate, formatPct, monthName, todayISO } from '../format.js';
 import { RESPONSAVEIS, STATUS_DIVIDA } from '../schema.js';
-import { resumoDividas, dividasPorResponsavel, dividaNoPeriodo } from '../calc.js';
+import { resumoDividas, dividasPorResponsavel, dividaNoPeriodo, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast } from '../ui.js';
 
-export function render(container, { state, filters, setState }) {
-  const resumo = resumoDividas(state, filters.visao);
-  const consResp = dividasPorResponsavel(state);
+export function render(container, { state, filters, setState, today }) {
+  const resumo = resumoDividas(state, filters.visao, filters, today);
+  const consResp = dividasPorResponsavel(state, filters, today);
+  const mesAnoLabel = `${monthName(filters.mes)}/${filters.ano}`;
 
   const abrirFormDivida = async (existing = null) => {
     const res = await openForm({
@@ -76,7 +77,7 @@ export function render(container, { state, filters, setState }) {
         'div',
         null,
         h('h2', { className: 'section-title' }, 'MAPA DE DÍVIDAS E FINANCIAMENTOS'),
-        h('p', { className: 'section-subtitle' }, 'Controle e Amortização de Dívidas Ativas (Saldo Devedor por Valor Presente)')
+        h('p', { className: 'section-subtitle' }, `Controle e Amortização — Posição projetada para ${mesAnoLabel} (Saldo Devedor por Valor Presente)`)
       ),
       h(
         'div',
@@ -91,7 +92,7 @@ export function render(container, { state, filters, setState }) {
         { key: 'dataInicio', label: 'Início', render: (r) => (r.dataInicio ? formatDate(r.dataInicio) : '—'), renderTotal: () => '' },
         { key: 'valorOriginal', label: 'Valor Original (R$)', align: 'num', render: (r) => formatBRL(r.valorOriginal) },
         { key: 'taxaJuros', label: 'Taxa Juros (a.m.)', align: 'num', render: (r) => formatPct(r.taxaJuros, 2), renderTotal: () => '-' },
-        { key: 'valorParcela', label: 'Valor Parcela (R$)', align: 'num', render: (r) => formatBRL(r.valorParcela) },
+        { key: 'valorParcela', label: 'Valor Parcela (R$)', align: 'num', render: (r) => formatBRL(r.valorParcelaEfetiva ?? r.valorParcela) },
         { key: 'parcelasTotais', label: 'Parcelas Totais', align: 'num' },
         { key: 'parcelasPagas', label: 'Parcelas Pagas', align: 'num' },
         { key: 'parcelasRestantes', label: 'Parcelas Restantes', align: 'num' },
@@ -100,14 +101,15 @@ export function render(container, { state, filters, setState }) {
           label: `Em ${monthName(filters.mes).slice(0, 3)}/${filters.ano}`,
           align: 'num',
           render: (r) => {
-            const hit = dividaNoPeriodo(r, filters);
+            const raw = state.dividas.find((item) => item.id === r.id) || r;
+            const hit = dividaNoPeriodo(raw, filters);
             return hit ? `${hit.parcela}/${hit.totalParcelas}` : '—';
           },
           renderTotal: () => ''
         },
         { key: 'saldoDevedor', label: 'Saldo Devedor (R$)', align: 'num', render: (r) => formatBRL(r.saldoDevedor) },
         { key: 'pctQuitado', label: '% Quitado', align: 'num', render: (r) => formatPct(r.pctQuitado, 1) },
-        { key: 'status', label: 'Status', render: (r) => badge(r.status), renderTotal: () => '' },
+        { key: 'status', label: 'Status', render: (r) => badge(r.statusEfetivo || r.status), renderTotal: () => '' },
         { key: 'responsavel', label: 'Responsável', render: (r) => badge(r.responsavel), renderTotal: () => '' }
       ],
       rows: resumo.rows,
@@ -116,10 +118,14 @@ export function render(container, { state, filters, setState }) {
         {
           icon: 'exposure_plus_1',
           label: 'Registrar +1 parcela paga',
-          isVisible: (d) => d.status !== 'Quitada' && d.parcelasPagas < d.parcelasTotais,
+          isVisible: (d) => {
+            const raw = state.dividas.find((item) => item.id === d.id) || d;
+            return raw.status !== 'Quitada' && raw.parcelasPagas < raw.parcelasTotais;
+          },
           onClick: (d) => {
-            const pagas = d.parcelasPagas + 1;
-            const quitada = pagas >= d.parcelasTotais;
+            const raw = state.dividas.find((item) => item.id === d.id) || d;
+            const pagas = raw.parcelasPagas + 1;
+            const quitada = pagas >= raw.parcelasTotais;
             setState((prev) => ({
               ...prev,
               dividas: prev.dividas.map((item) =>
@@ -128,11 +134,14 @@ export function render(container, { state, filters, setState }) {
                   : item
               )
             }));
-            toast(quitada ? `Dívida "${d.credor}" quitada!` : `Parcela ${pagas}/${d.parcelasTotais} registrada.`);
+            toast(quitada ? `Dívida "${d.credor}" quitada!` : `Parcela ${pagas}/${raw.parcelasTotais} registrada.`);
           }
         }
       ],
-      onEdit: (d) => abrirFormDivida(d),
+      onEdit: (d) => {
+        const raw = state.dividas.find((item) => item.id === d.id) || d;
+        abrirFormDivida(raw);
+      },
       onDelete: async (d) => {
         const ok = await confirmDialog('Excluir Dívida', `Deseja excluir "${d.credor} — ${d.tipo}"?`, 'Excluir');
         if (!ok) return;
@@ -145,6 +154,17 @@ export function render(container, { state, filters, setState }) {
     })
   );
 
+  const consRespRows = consResp.rows.filter((r) => matchVisao(r.responsavel, filters.visao));
+  const consRespTotal =
+    filters.visao === 'Todos'
+      ? consResp.total
+      : {
+          responsavel: `TOTAL (${filters.visao})`,
+          parcelaMensal: consRespRows.reduce((acc, r) => acc + r.parcelaMensal, 0),
+          saldoDevedor: consRespRows.reduce((acc, r) => acc + r.saldoDevedor, 0),
+          pctSaldo: consRespRows.reduce((acc, r) => acc + r.pctSaldo, 0)
+        };
+
   const secCons = h(
     'section',
     { className: 'section-card' },
@@ -156,8 +176,8 @@ export function render(container, { state, filters, setState }) {
         { key: 'saldoDevedor', label: 'Saldo Devedor (R$)', align: 'num', render: (r) => formatBRL(r.saldoDevedor) },
         { key: 'pctSaldo', label: '% do Saldo Devedor', align: 'num', render: (r) => formatPct(r.pctSaldo, 1) }
       ],
-      rows: consResp.rows,
-      totalRow: consResp.total
+      rows: consRespRows,
+      totalRow: consRespTotal
     })
   );
 

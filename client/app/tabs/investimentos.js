@@ -1,6 +1,6 @@
 import { formatBRL, formatPct } from '../format.js';
 import { RESPONSAVEIS, CLASSES_ATIVO } from '../schema.js';
-import { investimentosCalc, investimentosPorResponsavel } from '../calc.js';
+import { investimentosCalc, investimentosPorResponsavel, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, moneySpan } from '../ui.js';
 import { renderDoughnutChart } from '../charts.js';
@@ -89,6 +89,18 @@ export function render(container, { state, filters, setState }) {
     })
   );
 
+  const consRespRows = consResp.rows.filter((r) => matchVisao(r.responsavel, filters.visao));
+  const consRespTotal =
+    filters.visao === 'Todos'
+      ? consResp.total
+      : {
+          responsavel: `TOTAL (${filters.visao})`,
+          totalAportado: consRespRows.reduce((acc, r) => acc + r.totalAportado, 0),
+          saldoAtual: consRespRows.reduce((acc, r) => acc + r.saldoAtual, 0),
+          rendimentoBruto: consRespRows.reduce((acc, r) => acc + r.rendimentoBruto, 0),
+          pctCarteira: consRespRows.reduce((acc, r) => acc + r.pctCarteira, 0)
+        };
+
   const secResp = h(
     'section',
     { className: 'section-card' },
@@ -101,8 +113,8 @@ export function render(container, { state, filters, setState }) {
         { key: 'rendimentoBruto', label: 'Rendimento Bruto (R$)', align: 'num', render: (r) => moneySpan(r.rendimentoBruto, { colored: true }) },
         { key: 'pctCarteira', label: '% da Carteira', align: 'num', render: (r) => formatPct(r.pctCarteira, 1) }
       ],
-      rows: consResp.rows,
-      totalRow: consResp.total
+      rows: consRespRows,
+      totalRow: consRespTotal
     })
   );
 
@@ -124,7 +136,7 @@ export function render(container, { state, filters, setState }) {
   });
 
   renderDoughnutChart(canvasResp, {
-    labels: consResp.rows.map((r) => r.responsavel),
-    values: consResp.rows.map((r) => r.saldoAtual)
+    labels: consRespRows.map((r) => r.responsavel),
+    values: consRespRows.map((r) => r.saldoAtual)
   });
 }

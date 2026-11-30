@@ -304,6 +304,17 @@ export function render(container, { state, filters, setState, rerender }) {
   );
 
   // Tabela 3 — CONSOLIDAÇÃO DE FATURA POR RESPONSÁVEL
+  const consRespRows = consResp.rows.filter((r) => matchVisao(r.responsavel, filters.visao));
+  const consRespTotal =
+    filters.visao === 'Todos'
+      ? consResp.total
+      : {
+          responsavel: `TOTAL (${filters.visao})`,
+          faturaAtual: consRespRows.reduce((acc, r) => acc + r.faturaAtual, 0),
+          valorTotalParcelado: consRespRows.reduce((acc, r) => acc + r.valorTotalParcelado, 0),
+          pctFatura: consRespRows.reduce((acc, r) => acc + r.pctFatura, 0)
+        };
+
   const secConsolidacao = h(
     'section',
     { className: 'section-card' },
@@ -315,8 +326,8 @@ export function render(container, { state, filters, setState, rerender }) {
         { key: 'valorTotalParcelado', label: 'Valor Total Parcelado (R$)', align: 'num', render: (r) => formatBRL(r.valorTotalParcelado) },
         { key: 'pctFatura', label: '% da Fatura', align: 'num', render: (r) => formatPct(r.pctFatura, 1) }
       ],
-      rows: consResp.rows,
-      totalRow: consResp.total
+      rows: consRespRows,
+      totalRow: consRespTotal
     })
   );
 

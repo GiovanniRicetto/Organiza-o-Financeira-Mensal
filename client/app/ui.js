@@ -75,6 +75,7 @@ const BADGE_CLASSES = {
   'Completo': 'badge-ok',
   'Concluída': 'badge-ok',
   'Quitada': 'badge-neutral',
+  'Futura': 'badge-neutral',
   'Ativa': 'badge-info',
   'À Vista': 'badge-info',
   'Guardando': 'badge-info',

@@ -1,13 +1,20 @@
-import { formatBRL, formatMesAno, formatPct } from '../format.js';
+import { formatBRL, formatMesAno, formatPct, monthName } from '../format.js';
 import { RESPONSAVEIS } from '../schema.js';
-import { resumoMetas, evolucaoPatrimonial, registrarSnapshot } from '../calc.js';
+import { resumoMetas, evolucaoPatrimonial, registrarSnapshot, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, progressBar, openForm, confirmDialog, toast, moneySpan } from '../ui.js';
 import { renderLineChart } from '../charts.js';
 
 export function render(container, { state, filters, setState, today }) {
-  const metasData = resumoMetas(state, filters.visao, today);
-  const evolucao = evolucaoPatrimonial(state.patrimonio);
+  const refAno = Number(filters.ano) || today.getFullYear();
+  const refMes = Number(filters.mes) || (today.getMonth() + 1);
+  const refDate = new Date(refAno, refMes - 1, 1);
+  const targetYM = `${refAno}-${String(refMes).padStart(2, '0')}`;
+  const mesAnoLabel = `${monthName(refMes)}/${refAno}`;
+
+  const metasData = resumoMetas(state, filters.visao, refDate);
+  const patrimonioFiltrado = (state.patrimonio || []).filter((p) => p.periodo <= targetYM);
+  const evolucao = evolucaoPatrimonial(patrimonioFiltrado);
 
   const abrirFormMeta = async (existing = null) => {
     const defaultYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
@@ -72,14 +79,19 @@ export function render(container, { state, filters, setState, today }) {
     }
   };
 
-  // Tabela 1 (esquerda) — METAS FINANCEIRAS COM PRAZO
+  // Tabela 1 — METAS FINANCEIRAS COM PRAZO
   const secMetas = h(
     'section',
     { className: 'section-card' },
     h(
       'div',
       { className: 'section-header' },
-      h('h2', { className: 'section-title' }, 'METAS FINANCEIRAS COM PRAZO'),
+      h(
+        'div',
+        null,
+        h('h2', { className: 'section-title' }, 'METAS FINANCEIRAS COM PRAZO'),
+        h('p', { className: 'section-subtitle' }, `Prazo avaliado em referência a ${mesAnoLabel}`)
+      ),
       h(
         'div',
         { className: 'section-actions' },
@@ -121,7 +133,20 @@ export function render(container, { state, filters, setState, today }) {
     })
   );
 
-  // Tabela 2 (direita) — METAS POR RESPONSÁVEL
+  // Tabela 2 — METAS POR RESPONSÁVEL
+  const respMetasRows = metasData.porResponsavel.rows.filter((r) => matchVisao(r.responsavel, filters.visao));
+  const respAlvo = respMetasRows.reduce((acc, r) => acc + r.valorAlvo, 0);
+  const respGuardado = respMetasRows.reduce((acc, r) => acc + r.valorGuardado, 0);
+  const respMetasTotal =
+    filters.visao === 'Todos'
+      ? metasData.porResponsavel.total
+      : {
+          responsavel: `TOTAL (${filters.visao})`,
+          valorAlvo: respAlvo,
+          valorGuardado: respGuardado,
+          progresso: respAlvo > 0 ? respGuardado / respAlvo : 0
+        };
+
   const secMetasResp = h(
     'section',
     { className: 'section-card' },
@@ -133,8 +158,8 @@ export function render(container, { state, filters, setState, today }) {
         { key: 'valorGuardado', label: 'Valor Guardado (R$)', align: 'num', render: (r) => formatBRL(r.valorGuardado) },
         { key: 'progresso', label: 'Progresso (%)', align: 'num', render: (r) => formatPct(r.progresso, 1) }
       ],
-      rows: metasData.porResponsavel.rows,
-      totalRow: metasData.porResponsavel.total
+      rows: respMetasRows,
+      totalRow: respMetasTotal
     })
   );
 
@@ -153,7 +178,7 @@ export function render(container, { state, filters, setState, today }) {
         'div',
         null,
         h('h2', { className: 'section-title' }, 'EVOLUÇÃO PATRIMONIAL HISTÓRICA'),
-        h('p', { className: 'section-subtitle' }, 'Acompanhamento de patrimônio investido, dívidas e patrimônio líquido')
+        h('p', { className: 'section-subtitle' }, `Histórico consolidado familiar (investimentos - dívidas) até ${mesAnoLabel}`)
       ),
       h(
         'div',
