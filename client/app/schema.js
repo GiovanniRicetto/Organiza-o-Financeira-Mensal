@@ -46,6 +46,10 @@ export const CATEGORIAS_RECEITA = [
   'Investimentos',
   'Outros'
 ];
+export const CATEGORIAS_RECEITA_RECORRENTES = ['Salário', 'VA e VR'];
+export function isReceitaRecorrente(categoria) {
+  return CATEGORIAS_RECEITA_RECORRENTES.includes(categoria);
+}
 export const STATUS_RECEITA = ['Recebido', 'Pendente'];
 export const FORMAS_PAGAMENTO = ['Boleto', 'Cartão de Crédito', 'Débito', 'PIX'];
 export const STATUS_DESPESA = ['Pago', 'Pendente', 'Atrasado'];

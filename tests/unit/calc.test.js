@@ -617,7 +617,7 @@ describe('calc.js', () => {
     assertMoney(rateio.proporcional.giovanni, 900); // 40% de 2250
   });
 
-  it('mantém Salário ativo nos meses seguintes até ser removido e distingue categorias avulsas', () => {
+  it('mantém Salário e VA e VR ativos nos meses seguintes até remoção e trata demais categorias como avulsas', () => {
     const state = createEmptyState();
     state.receitas.push(
       {
@@ -641,21 +641,21 @@ describe('calc.js', () => {
     // No mês de origem (Mai/2026): Salário + PLR + VA e VR = 12900
     assertMoney(kpis(state, { mes: 5, ano: 2026, visao: 'Todos' }).totalReceitas, 12900);
 
-    // Em Jun/2026: apenas Salário permanece ativo (com status Recebido marcado em mesesRecebidos)
+    // Em Jun/2026: Salário (Recebido via mesesRecebidos) + VA e VR (Pendente) = 7900; PLR (avulso) não repete
     const jun = receitasNoPeriodo(state, { mes: 6, ano: 2026, visao: 'Todos' });
-    assert.equal(jun.length, 1);
-    assert.equal(jun[0].origem, 'salario_recorrente');
-    assert.equal(jun[0].status, 'Recebido');
-    assertMoney(kpis(state, { mes: 6, ano: 2026, visao: 'Todos' }).totalReceitas, 7000);
+    assert.equal(jun.length, 2);
+    assert.equal(jun.find((r) => r.origemId === 'sal-1').status, 'Recebido');
+    assert.equal(jun.find((r) => r.origemId === 'va-1').status, 'Pendente');
+    assertMoney(kpis(state, { mes: 6, ano: 2026, visao: 'Todos' }).totalReceitas, 7900);
 
-    // Em Jan/2027 (virada de ano): Salário continua ativo como Pendente até ser removido
+    // Em Jan/2027 (virada de ano): Salário e VA e VR continuam ativos como Pendente até serem removidos
     const jan27 = receitasNoPeriodo(state, { mes: 1, ano: 2027, visao: 'Todos' });
-    assert.equal(jan27.length, 1);
-    assert.equal(jan27[0].status, 'Pendente');
-    assertMoney(totaisAba2(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalReceitas, 7000);
+    assert.equal(jan27.length, 2);
+    assert.ok(jan27.every((r) => r.status === 'Pendente'));
+    assertMoney(totaisAba2(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalReceitas, 7900);
 
-    // Ao remover o salário, some de todos os meses seguintes
-    state.receitas = state.receitas.filter((r) => r.id !== 'sal-1');
+    // Ao remover Salário e VA e VR, somem de todos os meses seguintes
+    state.receitas = state.receitas.filter((r) => r.id !== 'sal-1' && r.id !== 'va-1');
     assert.equal(receitasNoPeriodo(state, { mes: 1, ano: 2027, visao: 'Todos' }).length, 0);
   });
 

@@ -1,4 +1,4 @@
-import { RESPONSAVEIS, CATEGORIAS, DEFAULT_TETOS } from './schema.js';
+import { RESPONSAVEIS, CATEGORIAS, DEFAULT_TETOS, isReceitaRecorrente } from './schema.js';
 import { parseISODateParts } from './format.js';
 
 /**
@@ -373,8 +373,8 @@ export function matchPeriodo(rec, filters) {
 }
 
 /**
- * Retorna todas as receitas efetivas no período, mantendo registros de categoria "Salário"
- * ativos em todos os meses seguintes a partir de (anoRef, mesRef) até serem removidos.
+ * Retorna todas as receitas efetivas no período, mantendo registros recorrentes
+ * ("Salário" e "VA e VR") ativos em todos os meses seguintes a partir de (anoRef, mesRef) até serem removidos.
  */
 export function receitasNoPeriodo(state, filters) {
   const visao = filters?.visao || 'Todos';
@@ -390,7 +390,7 @@ export function receitasNoPeriodo(state, filters) {
       rows.push(r);
       continue;
     }
-    if (r.categoria !== 'Salário') continue;
+    if (!isReceitaRecorrente(r.categoria)) continue;
 
     const startTotal = r.anoRef * 12 + (r.mesRef - 1);
     const effectiveAno = targetAno !== null ? targetAno : Math.max(r.anoRef, new Date().getFullYear());

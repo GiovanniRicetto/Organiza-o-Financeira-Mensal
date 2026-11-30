@@ -5,7 +5,8 @@ import {
   CATEGORIAS_RECEITA,
   STATUS_RECEITA,
   FORMAS_PAGAMENTO,
-  STATUS_DESPESA
+  STATUS_DESPESA,
+  isReceitaRecorrente
 } from '../schema.js';
 import {
   matchPeriodo,
@@ -52,8 +53,8 @@ export function render(container, { state, filters, setState }) {
     const res = await openForm({
       title: existing ? 'Editar Receita' : 'Nova Receita',
       initialHint:
-        initialCat === 'Salário'
-          ? 'Receitas na categoria "Salário" permanecem ativas automaticamente todos os meses seguintes até serem removidas.'
+        isReceitaRecorrente(initialCat)
+          ? 'Receitas em "Salário" e "VA e VR" permanecem ativas automaticamente todos os meses seguintes até serem removidas.'
           : '',
       values: existing || {
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Ana',
@@ -67,8 +68,8 @@ export function render(container, { state, filters, setState }) {
         await syncMesAnoFromDate(fieldName, val, inputs);
         if (fieldName === 'categoria' && setHint) {
           setHint(
-            val === 'Salário'
-              ? 'Receitas na categoria "Salário" permanecem ativas automaticamente todos os meses seguintes até serem removidas.'
+            isReceitaRecorrente(val)
+              ? 'Receitas em "Salário" e "VA e VR" permanecem ativas automaticamente todos os meses seguintes até serem removidas.'
               : ''
           );
         }
@@ -261,8 +262,8 @@ export function render(container, { state, filters, setState }) {
         },
         onDelete: async (r) => {
           const targetId = r.origem === 'salario_recorrente' ? r.origemId : r.id;
-          const msg = r.origem === 'salario_recorrente' || r.categoria === 'Salário'
-            ? `Deseja remover o salário recorrente "${r.descricao}" (${formatBRL(r.valor)})? Ele deixará de aparecer em todos os meses.`
+          const msg = r.origem === 'salario_recorrente' || isReceitaRecorrente(r.categoria)
+            ? `Deseja remover a receita recorrente "${r.descricao}" (${formatBRL(r.valor)})? Ela deixará de aparecer em todos os meses.`
             : `Deseja excluir "${r.descricao}" (${formatBRL(r.valor)})?`;
           const ok = await confirmDialog('Excluir Receita', msg, 'Excluir');
           if (!ok) return;

@@ -6,7 +6,8 @@ import {
   STATUS_DESPESA,
   FORMAS_PAGAMENTO,
   CLASSES_ATIVO,
-  PERIODICIDADES_ASSINATURA
+  PERIODICIDADES_ASSINATURA,
+  isReceitaRecorrente
 } from './schema.js';
 import { generateId } from './storage.js';
 import { parseISODateParts, todayISO, monthName } from './format.js';
@@ -147,7 +148,7 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
   if (kind === 'receita') {
     const res = await openForm({
       title: 'Nova Receita Rápida',
-      initialHint: 'Receitas na categoria "Salário" permanecem ativas nos meses seguintes até serem removidas.',
+      initialHint: 'Receitas em "Salário" e "VA e VR" permanecem ativas nos meses seguintes até serem removidas.',
       values: {
         categoria: 'Salário',
         responsavel: filters?.visao && filters.visao !== 'Todos' ? filters.visao : 'Ana',
@@ -157,8 +158,8 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
       onFieldChange: (fieldName, val, _inputs, setHint) => {
         if (fieldName === 'categoria' && setHint) {
           setHint(
-            val === 'Salário'
-              ? 'Receitas na categoria "Salário" permanecem ativas nos meses seguintes até serem removidas.'
+            isReceitaRecorrente(val)
+              ? 'Receitas em "Salário" e "VA e VR" permanecem ativas nos meses seguintes até serem removidas.'
               : ''
           );
         }
