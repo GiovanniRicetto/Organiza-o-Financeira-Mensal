@@ -1,4 +1,4 @@
-import { formatBRL, monthName } from '../format.js';
+import { formatBRL, monthName, parseISODateParts, defaultDateForFilters } from '../format.js';
 import {
   RESPONSAVEIS,
   CATEGORIAS,
@@ -33,7 +33,7 @@ export function render(container, { state, filters, setState, today }) {
     const res = await openForm({
       title: existing ? 'Editar Provisão Anual' : 'Nova Provisão Anual',
       values: existing || {
-        mesPrevisto: 1,
+        mesPrevisto: filters?.mes || 1,
         valorReservado: 0,
         status: 'Guardando',
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
@@ -120,7 +120,11 @@ export function render(container, { state, filters, setState, today }) {
     h(
       'div',
       { className: 'summary-pills' },
-      h('div', { className: 'summary-pill' }, 'Receita Prevista: ', h('strong', null, formatBRL(orc.receitaPrevista))),
+      h('div', { className: 'summary-pill' }, 'Renda Mês Todo: ', h('strong', null, formatBRL(orc.receitaPrevista))),
+      h('div', { className: 'summary-pill' }, 'Em Conta: ', h('strong', null, formatBRL(orc.receitaContaPrevista))),
+      orc.receitaValePrevista > 0
+        ? h('div', { className: 'summary-pill' }, 'Vale (VR/VA): ', h('strong', null, formatBRL(orc.receitaValePrevista)))
+        : null,
       h('div', { className: 'summary-pill' }, 'Soma dos Tetos: ', h('strong', null, formatBRL(orc.tetoTotal))),
       h('div', { className: 'summary-pill' }, 'Saldo Livre dos Tetos: ', moneySpan(orc.saldoLivreTetos, { colored: true })),
       h('div', { className: 'summary-pill' }, 'Compromissos (Dívidas + Assin. + Provisões + Metas): ', h('strong', null, formatBRL(orc.totalCompromissos))),
@@ -218,37 +222,49 @@ export function render(container, { state, filters, setState, today }) {
           label: 'Marcar como Pago e gerar Despesa',
           isVisible: (p) => p.status !== 'Pago',
           onClick: async (p) => {
-            const ok = await confirmDialog(
-              'Pagar Provisão e Gerar Despesa',
-              `Marcar "${p.descricao}" como Pago e lançar despesa de ${formatBRL(p.valorAnual)} em ${mesAnoLabel}?`,
-              'Confirmar'
-            );
-            if (!ok) return;
-            const refAno = Number(filters.ano) || today.getFullYear();
-            const refMes = Number(filters.mes) || (today.getMonth() + 1);
-            const dataISO = `${refAno}-${String(refMes).padStart(2, '0')}-01`;
+            const defaultData = defaultDateForFilters(filters, today);
+            const res = await openForm({
+              title: 'Pagar Provisão e Gerar Despesa',
+              initialHint: `Valor anual estimado: ${formatBRL(p.valorAnual)} · Reservado: ${formatBRL(p.valorReservado)}. Ajuste o valor real se houve desconto ou acréscimo.`,
+              values: {
+                valor: p.valorAnual,
+                data: defaultData,
+                formaPagamento: 'PIX',
+                responsavel: p.responsavel
+              },
+              fields: [
+                { name: 'valor', label: 'Valor Pago (R$)', type: 'money', min: 0 },
+                { name: 'data', label: 'Data do Pagamento', type: 'date' },
+                { name: 'formaPagamento', label: 'Forma de Pagamento', type: 'select', options: FORMAS_PAGAMENTO },
+                { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS }
+              ]
+            });
+            if (!res) return;
+            const parts = parseISODateParts(res.data);
+            const refMes = parts?.mes || Number(filters.mes) || (today.getMonth() + 1);
+            const refAno = parts?.ano || Number(filters.ano) || today.getFullYear();
             setState((prev) => ({
               ...prev,
               provisoes: prev.provisoes.map((item) =>
-                item.id === p.id ? { ...item, status: 'Pago', valorReservado: item.valorAnual } : item
+                item.id === p.id ? { ...item, status: 'Pago', valorReservado: res.valor } : item
               ),
               despesas: [
                 ...prev.despesas,
                 {
                   id: generateId('desp'),
-                  responsavel: p.responsavel,
-                  data: dataISO,
+                  responsavel: res.responsavel,
+                  data: res.data,
                   descricao: `${p.descricao} (Provisão Paga)`,
                   categoria: 'Provisões e Reservas',
-                  formaPagamento: 'PIX',
-                  valor: p.valorAnual,
+                  formaPagamento: res.formaPagamento,
+                  valor: res.valor,
                   status: 'Pago',
                   mesRef: refMes,
                   anoRef: refAno
                 }
               ]
             }));
-            toast(`Provisão "${p.descricao}" paga e lançada nas Despesas.`);
+            toast(`Provisão "${p.descricao}" paga (${formatBRL(res.valor)}) e lançada nas Despesas.`);
           }
         }
       ],

@@ -1,4 +1,4 @@
-import { formatBRL, formatDate, formatPct, monthName, todayISO } from '../format.js';
+import { formatBRL, formatDate, formatPct, monthName, defaultDateForFilters } from '../format.js';
 import { RESPONSAVEIS, STATUS_DIVIDA } from '../schema.js';
 import { resumoDividas, dividasPorResponsavel, dividaNoPeriodo, matchVisao } from '../calc.js';
 import { generateId } from '../storage.js';
@@ -13,7 +13,7 @@ export function render(container, { state, filters, setState, today }) {
     const res = await openForm({
       title: existing ? 'Editar Dívida' : 'Nova Dívida',
       values: existing || {
-        dataInicio: todayISO(),
+        dataInicio: defaultDateForFilters(filters, today),
         taxaJuros: 0,
         parcelasPagas: 0,
         parcelasTotais: 12,

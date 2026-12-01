@@ -7,7 +7,10 @@ import {
   formatMesAno,
   monthName,
   todayISO,
-  parseISODateParts
+  parseISODateParts,
+  formatYM,
+  parseYMParts,
+  defaultDateForFilters
 } from '../../client/app/format.js';
 
 describe('format.js', () => {
@@ -59,5 +62,16 @@ describe('format.js', () => {
     assert.equal(parseISODateParts('2026-05-32'), null);
     assert.equal(parseISODateParts('invalido'), null);
     assert.equal(parseISODateParts(123), null);
+
+    assert.equal(formatYM(2026, 2), '2026-02');
+    assert.deepEqual(parseYMParts('2026-12'), { ano: 2026, mes: 12 });
+    assert.equal(parseYMParts('2026-13'), null);
+    assert.equal(parseYMParts(null), null);
+
+    const refDay31 = new Date(2026, 11, 31);
+    assert.equal(defaultDateForFilters({ mes: 12, ano: 2026 }, refDay31), '2026-12-31');
+    assert.equal(defaultDateForFilters({ mes: 2, ano: 2027 }, refDay31), '2027-02-28');
+    assert.equal(defaultDateForFilters({ mes: 2, ano: 2024 }, refDay31), '2024-02-29');
+    assert.equal(defaultDateForFilters(null, refDay31), '2026-12-31');
   });
 });

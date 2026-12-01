@@ -5,7 +5,7 @@ import {
   buildQuickReceita,
   buildQuickLancamentoCartao
 } from '../../client/app/quick-add.js';
-import { createEmptyState } from '../../client/app/schema.js';
+import { createEmptyState, CATEGORIA_VA_VR, FORMA_PAGAMENTO_VA_VR } from '../../client/app/schema.js';
 import { validateImport } from '../../client/app/storage.js';
 
 describe('quick-add.js', () => {
@@ -120,19 +120,51 @@ describe('quick-add.js', () => {
         formaPagamento: 'PIX',
         responsavel: 'Conjunto',
         data: '2026-11-29'
+      }),
+      buildQuickDespesa({
+        descricao: 'Tabacaria',
+        valor: 85,
+        categoria: 'Lazer & Estilo de Vida',
+        formaPagamento: FORMA_PAGAMENTO_VA_VR,
+        responsavel: 'Giovanni',
+        data: '2026-11-29'
+      }),
+      buildQuickDespesa({
+        descricao: 'Internet',
+        valor: 120,
+        categoria: 'Moradia',
+        formaPagamento: 'Dinheiro',
+        responsavel: 'Conjunto',
+        data: '2026-11-29',
+        recorrente: true
       })
     );
     state.receitas.push(
       buildQuickReceita({
-        descricao: 'Salário',
+        descricao: 'Salário CLT',
         valor: 5000,
-        categoria: 'Salário',
+        categoria: 'Salário - CLT - Líquido',
         responsavel: 'Ana',
         data: '2026-11-05'
+      }),
+      buildQuickReceita({
+        descricao: 'Salário PJ',
+        valor: 4000,
+        categoria: 'Salário - PJ - Líquido',
+        responsavel: 'Giovanni',
+        data: '2026-11-10'
+      }),
+      buildQuickReceita({
+        descricao: 'Benefício VR/VA',
+        valor: 1100,
+        categoria: CATEGORIA_VA_VR,
+        responsavel: 'Ana',
+        data: '2026-11-01'
       })
     );
     state.lancamentos.push(parcelado);
     const validated = validateImport(state);
     assert.equal(validated.ok, true);
+    assert.equal(validated.state.despesas[2].recorrente, true);
   });
 });

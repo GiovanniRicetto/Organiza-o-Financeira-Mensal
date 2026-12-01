@@ -1,4 +1,4 @@
-import { formatBRL, formatDate, formatPct, monthName, parseISODateParts, todayISO } from '../format.js';
+import { formatBRL, formatDate, formatPct, monthName, defaultDateForFilters } from '../format.js';
 import { RESPONSAVEIS, CATEGORIAS, STATUS_LANCAMENTO } from '../schema.js';
 import {
   resumoCartoes,
@@ -11,6 +11,7 @@ import {
 } from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, toastUndo, moneySpan } from '../ui.js';
+import { computeCartaoHint, syncCartaoFields } from '../form-helpers.js';
 
 function formatDia(dia) {
   return `Dia ${String(dia).padStart(2, '0')}`;
@@ -19,7 +20,7 @@ function formatDia(dia) {
 let mostrarTodosCartao = false;
 let buscaCartao = '';
 
-export function render(container, { state, filters, setState }) {
+export function render(container, { state, filters, setState, today = new Date() }) {
   const resumo = resumoCartoes(state, filters.visao, filters);
   const cartoesMap = new Map(state.cartoes.map((c) => [c.id, c.nome]));
   const mesAnoLabel = `${monthName(filters.mes)}/${filters.ano}`;
@@ -64,50 +65,37 @@ export function render(container, { state, filters, setState }) {
       return;
     }
 
-    const computeLancHint = (dataStr, cartaoId, total) => {
-      const msgs = [];
-      const parts = parseISODateParts(dataStr);
-      const cartao = state.cartoes.find((c) => c.id === cartaoId);
-      if (parts && cartao && parts.dia >= cartao.diaFechamento) {
-        msgs.push(`Compra no dia ou após o fechamento (dia ${cartao.diaFechamento}): 1ª parcela será projetada na fatura do mês seguinte.`);
-      }
-      if (total > 1) {
-        msgs.push('Parcelas projetadas automaticamente nos meses seguintes.');
-      }
-      return msgs.join(' ');
-    };
+    const rawExisting = existing
+      ? (state.lancamentos.find((item) => item.id === existing.id) || existing)
+      : null;
 
-    const initialVals = existing || {
-      data: todayISO(),
-      cartaoId: state.cartoes[0].id,
-      categoria: 'Alimentação',
-      parcelaAtual: 1,
-      totalParcelas: 1,
-      status: 'À Vista',
-      responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
-    };
+    const initialVals = rawExisting
+      ? {
+          ...rawExisting,
+          valorTotal: Math.round(rawExisting.valorParcela * rawExisting.totalParcelas * 100) / 100
+        }
+      : {
+          data: defaultDateForFilters(filters, today),
+          cartaoId: state.cartoes[0].id,
+          categoria: 'Alimentação',
+          parcelaAtual: 1,
+          totalParcelas: 1,
+          status: 'À Vista',
+          responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
+        };
 
     const res = await openForm({
-      title: existing ? 'Editar Lançamento no Cartão' : 'Novo Lançamento no Cartão',
-      initialHint: computeLancHint(initialVals.data, initialVals.cartaoId, initialVals.totalParcelas),
+      title: rawExisting ? 'Editar Lançamento no Cartão' : 'Novo Lançamento no Cartão',
+      initialHint: computeCartaoHint(
+        state.cartoes,
+        initialVals.data,
+        initialVals.cartaoId,
+        initialVals.totalParcelas,
+        initialVals.valorParcela
+      ),
       values: initialVals,
       onFieldChange: async (fieldName, _val, inputs, setHint) => {
-        const totalEl = inputs.get('totalParcelas');
-        const statusEl = inputs.get('status');
-        const dataEl = inputs.get('data');
-        const cartaoEl = inputs.get('cartaoId');
-        const total = Number(totalEl?.value);
-        if (fieldName === 'totalParcelas' && statusEl && Number.isInteger(total) && total >= 1) {
-          if (statusEl.updateComplete) await statusEl.updateComplete;
-          if (total > 1 && statusEl.value === 'À Vista') {
-            statusEl.value = 'Ativa';
-          } else if (total === 1 && statusEl.value === 'Ativa') {
-            statusEl.value = 'À Vista';
-          }
-        }
-        if (setHint) {
-          setHint(computeLancHint(dataEl?.value, cartaoEl?.value, total));
-        }
+        await syncCartaoFields(state.cartoes, fieldName, inputs, setHint);
       },
       validate: (data) => {
         if (data.parcelaAtual > data.totalParcelas) {
@@ -130,6 +118,7 @@ export function render(container, { state, filters, setState }) {
         { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS },
         { name: 'parcelaAtual', label: 'Parcela Atual', type: 'int', min: 1, max: 120 },
         { name: 'totalParcelas', label: 'Total Parcelas', type: 'int', min: 1, max: 120 },
+        { name: 'valorTotal', label: 'Valor Total (R$ — opcional)', type: 'money', min: 0, required: false, transient: true },
         { name: 'valorParcela', label: 'Valor Parcela (R$)', type: 'money', min: 0 },
         { name: 'status', label: 'Status', type: 'select', options: STATUS_LANCAMENTO },
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS }
@@ -137,10 +126,10 @@ export function render(container, { state, filters, setState }) {
     });
     if (!res) return;
 
-    if (existing) {
+    if (rawExisting) {
       setState((prev) => ({
         ...prev,
-        lancamentos: prev.lancamentos.map((l) => (l.id === existing.id ? { ...l, ...res } : l))
+        lancamentos: prev.lancamentos.map((l) => (l.id === rawExisting.id ? { ...l, ...res } : l))
       }));
       toast('Lançamento atualizado.');
     } else {

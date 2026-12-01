@@ -35,23 +35,58 @@ export const DEFAULT_TETOS = {
   'Outros': 200
 };
 
-export const CATEGORIAS_RECEITA = [
-  'Salário',
+export const CATEGORIA_VA_VR = 'Vale Refeição / Alimentação (VR/VA)';
+export const FORMA_PAGAMENTO_VA_VR = 'VR ou VA';
+
+export const CATEGORIAS_RECEITA_SALARIO = [
+  'Salário - CLT - Líquido',
+  'Salário - PJ - Líquido',
   'Salário - PLR',
-  'Salário - 13º 1',
-  'Salário - 13º 2',
-  'Salário - Férias',
-  'VA e VR',
+  '13º Salário - 1ª Parcela (Líquido)',
+  '13º Salário - 2ª Parcela (Líquido)',
+  'Férias (Líquido)',
   'Renda Extra',
   'Investimentos',
   'Outros'
 ];
-export const CATEGORIAS_RECEITA_RECORRENTES = ['Salário', 'VA e VR'];
+
+export const CATEGORIAS_RECEITA_BENEFICIO = [CATEGORIA_VA_VR];
+
+export const CATEGORIAS_RECEITA = [
+  ...CATEGORIAS_RECEITA_SALARIO,
+  ...CATEGORIAS_RECEITA_BENEFICIO
+];
+
+export const TIPOS_RECEBIMENTO = [
+  { value: 'conta', label: 'Em Conta (Salário / Outros)' },
+  { value: 'beneficio', label: 'Cartão Benefício (VR / VA)' }
+];
+
+export const CATEGORIAS_RECEITA_RECORRENTES = [
+  'Salário - CLT - Líquido',
+  'Salário - PJ - Líquido',
+  CATEGORIA_VA_VR
+];
+
+const LEGACY_RECORRENTES = new Set(['Salário', 'Salario', 'VA e VR', 'VA/VR', 'VR ou VA']);
+const LEGACY_BENEFICIOS = new Set(['VA e VR', 'VA/VR', 'VR ou VA']);
+
 export function isReceitaRecorrente(categoria) {
-  return CATEGORIAS_RECEITA_RECORRENTES.includes(categoria);
+  return CATEGORIAS_RECEITA_RECORRENTES.includes(categoria) || LEGACY_RECORRENTES.has(categoria);
 }
+
+export function isReceitaBeneficio(receita) {
+  const cat = typeof receita === 'string' ? receita : receita?.categoria;
+  return cat === CATEGORIA_VA_VR || LEGACY_BENEFICIOS.has(cat);
+}
+
+export function isDespesaBeneficio(despesa) {
+  const forma = typeof despesa === 'string' ? despesa : despesa?.formaPagamento;
+  return forma === FORMA_PAGAMENTO_VA_VR;
+}
+
 export const STATUS_RECEITA = ['Recebido', 'Pendente'];
-export const FORMAS_PAGAMENTO = ['Boleto', 'Cartão de Crédito', 'Débito', 'PIX'];
+export const FORMAS_PAGAMENTO = ['Boleto', 'Cartão de Crédito', 'Débito', 'Dinheiro', 'PIX', FORMA_PAGAMENTO_VA_VR];
 export const STATUS_DESPESA = ['Pago', 'Pendente', 'Atrasado'];
 export const STATUS_LANCAMENTO = ['Ativa', 'À Vista', 'Quitada'];
 export const STATUS_DIVIDA = ['Em dia', 'Atrasada', 'Quitada'];

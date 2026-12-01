@@ -91,6 +91,57 @@ export function todayISO(date = new Date()) {
 }
 
 /**
+ * Formata ano e mês (1..12) para YYYY-MM.
+ */
+export function formatYM(ano, mes) {
+  return `${ano}-${String(mes).padStart(2, '0')}`;
+}
+
+/**
+ * Extrai ano e mês de uma string YYYY-MM.
+ */
+export function parseYMParts(ym) {
+  if (typeof ym !== 'string') {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})$/.exec(ym.trim());
+  if (!match) {
+    return null;
+  }
+  const ano = Number(match[1]);
+  const mes = Number(match[2]);
+  if (mes < 1 || mes > 12) {
+    return null;
+  }
+  return { ano, mes };
+}
+
+/**
+ * Retorna a data padrão ISO para novos lançamentos respeitando o mês/ano filtrados.
+ * Se o filtro coincidir com o mês/ano atual, retorna todayISO(today).
+ */
+export function defaultDateForFilters(filters, today = new Date()) {
+  const curMes = today.getMonth() + 1;
+  const curAno = today.getFullYear();
+  const targetMes = Number(filters?.mes);
+  const targetAno = Number(filters?.ano);
+  if (
+    !Number.isInteger(targetMes) ||
+    targetMes < 1 ||
+    targetMes > 12 ||
+    !Number.isInteger(targetAno) ||
+    targetAno < 1900 ||
+    targetAno > 2100 ||
+    (targetMes === curMes && targetAno === curAno)
+  ) {
+    return todayISO(today);
+  }
+  const maxDay = new Date(Date.UTC(targetAno, targetMes, 0)).getUTCDate();
+  const safeDay = Math.min(today.getDate(), maxDay);
+  return `${targetAno}-${String(targetMes).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+/**
  * Extrai ano e mês de uma data ISO YYYY-MM-DD.
  */
 export function parseISODateParts(isoDate) {

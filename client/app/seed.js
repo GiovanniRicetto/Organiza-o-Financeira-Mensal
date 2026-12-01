@@ -1,4 +1,4 @@
-import { DEFAULT_TETOS } from './schema.js';
+import { DEFAULT_TETOS, CATEGORIA_VA_VR, FORMA_PAGAMENTO_VA_VR } from './schema.js';
 export * from './schema.js';
 
 /**
@@ -9,10 +9,11 @@ export function createSeed() {
     version: 1,
     tetos: { ...DEFAULT_TETOS },
     receitas: [
-      { id: 'rec-1', responsavel: 'Ana', data: '2024-05-05', descricao: 'Salário Principal (Empresa)', categoria: 'Salário', valor: 6500, status: 'Recebido', mesRef: 5, anoRef: 2024 },
+      { id: 'rec-1', responsavel: 'Ana', data: '2024-05-05', descricao: 'Salário Principal (Empresa)', categoria: 'Salário - CLT - Líquido', valor: 6500, status: 'Recebido', mesRef: 5, anoRef: 2024 },
       { id: 'rec-2', responsavel: 'Giovanni', data: '2024-05-10', descricao: 'Projeto Freelance Design', categoria: 'Renda Extra', valor: 1200, status: 'Recebido', mesRef: 5, anoRef: 2024 },
       { id: 'rec-3', responsavel: 'Conjunto', data: '2024-05-15', descricao: 'Rendimentos de Investimentos', categoria: 'Investimentos', valor: 250, status: 'Recebido', mesRef: 5, anoRef: 2024 },
-      { id: 'rec-4', responsavel: 'Ana', data: '2024-05-20', descricao: 'Venda de Itens Usados', categoria: 'Outros', valor: 180, status: 'Recebido', mesRef: 5, anoRef: 2024 }
+      { id: 'rec-4', responsavel: 'Ana', data: '2024-05-20', descricao: 'Venda de Itens Usados', categoria: 'Outros', valor: 180, status: 'Recebido', mesRef: 5, anoRef: 2024 },
+      { id: 'rec-5', responsavel: 'Ana', data: '2024-05-01', descricao: 'Cartão Benefício Flex (VA/VR)', categoria: CATEGORIA_VA_VR, valor: 1200, status: 'Recebido', mesRef: 5, anoRef: 2024 }
     ],
     despesas: [
       { id: 'desp-1', responsavel: 'Conjunto', data: '2024-05-02', descricao: 'Aluguel & Condomínio', categoria: 'Moradia', formaPagamento: 'Boleto', valor: 2100, status: 'Pago', mesRef: 5, anoRef: 2024 },
@@ -26,7 +27,8 @@ export function createSeed() {
       { id: 'desp-9', responsavel: 'Conjunto', data: '2024-05-20', descricao: 'Feira Semanal & Hortifruti', categoria: 'Alimentação', formaPagamento: 'PIX', valor: 160, status: 'Pago', mesRef: 5, anoRef: 2024 },
       { id: 'desp-10', responsavel: 'Giovanni', data: '2024-05-22', descricao: 'Revisão e Troca de Óleo', categoria: 'Transporte', formaPagamento: 'Cartão de Crédito', valor: 150, status: 'Pago', mesRef: 5, anoRef: 2024 },
       { id: 'desp-11', responsavel: 'Giovanni', data: '2024-05-25', descricao: 'Assinaturas de Streaming', categoria: 'Lazer & Estilo de Vida', formaPagamento: 'Cartão de Crédito', valor: 85, status: 'Pago', mesRef: 5, anoRef: 2024 },
-      { id: 'desp-12', responsavel: 'Ana', data: '2024-05-28', descricao: 'Plano de Saúde Individual', categoria: 'Saúde & Cuidados', formaPagamento: 'Boleto', valor: 380, status: 'Pago', mesRef: 5, anoRef: 2024 }
+      { id: 'desp-12', responsavel: 'Ana', data: '2024-05-28', descricao: 'Plano de Saúde Individual', categoria: 'Saúde & Cuidados', formaPagamento: 'Boleto', valor: 380, status: 'Pago', mesRef: 5, anoRef: 2024 },
+      { id: 'desp-13', responsavel: 'Ana', data: '2024-05-24', descricao: 'Almoço & Café (Vale)', categoria: 'Lazer & Estilo de Vida', formaPagamento: FORMA_PAGAMENTO_VA_VR, valor: 180, status: 'Pago', mesRef: 5, anoRef: 2024 }
     ],
     cartoes: [
       { id: 'card-nubank', nome: 'Nubank Mastercard', limite: 8000, diaFechamento: 25, diaVencimento: 5, responsavel: 'Ana' },

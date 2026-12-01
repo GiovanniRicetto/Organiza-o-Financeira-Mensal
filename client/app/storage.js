@@ -3,6 +3,7 @@ import {
   RESPONSAVEIS,
   CATEGORIAS,
   DEFAULT_TETOS,
+  CATEGORIA_VA_VR,
   CATEGORIAS_RECEITA,
   STATUS_RECEITA,
   FORMAS_PAGAMENTO,
@@ -14,7 +15,7 @@ import {
   PERIODICIDADES_ASSINATURA,
   STATUS_ASSINATURA
 } from './schema.js';
-import { parseISODateParts } from './format.js';
+import { parseISODateParts, parseYMParts } from './format.js';
 
 export const DATA_KEY = 'ofm:data:v1';
 export const FILTERS_KEY = 'ofm:filters';
@@ -58,11 +59,14 @@ function isValidISODate(val) {
 }
 
 function isValidYM(val) {
-  if (typeof val !== 'string') return false;
-  const m = /^(\d{4})-(\d{2})$/.exec(val.trim());
-  if (!m) return false;
-  const month = Number(m[2]);
-  return month >= 1 && month <= 12;
+  return parseYMParts(val) !== null;
+}
+
+function sanitizeYMList(list) {
+  if (!Array.isArray(list)) return [];
+  return Array.from(
+    new Set(list.filter((ym) => isValidYM(ym)).map((ym) => ym.trim()))
+  ).slice(0, 600);
 }
 
 function inEnum(val, allowed) {
@@ -122,8 +126,15 @@ export function validateImport(obj) {
   }
 
   const LEGACY_RECEITA_CAT = {
+    'Salário': 'Salário - CLT - Líquido',
+    'Salario': 'Salário - CLT - Líquido',
     'Salario - PLR': 'Salário - PLR',
-    'VA/VR': 'VA e VR'
+    'Salário - 13º 1': '13º Salário - 1ª Parcela (Líquido)',
+    'Salário - 13º 2': '13º Salário - 2ª Parcela (Líquido)',
+    'Salário - Férias': 'Férias (Líquido)',
+    'VA e VR': CATEGORIA_VA_VR,
+    'VA/VR': CATEGORIA_VA_VR,
+    'VR ou VA': CATEGORIA_VA_VR
   };
 
   const receitas = validateArray(obj.receitas, 'receitas', errors, (r, ctx, errs) => {
@@ -141,6 +152,10 @@ export function validateImport(obj) {
     const anoRef = r.anoRef !== undefined ? r.anoRef : parts.ano;
     if (!isIntInRange(mesRef, 1, 12)) { errs.push(`${ctx}.mesRef inválido`); return null; }
     if (!isIntInRange(anoRef, 1900, 2100)) { errs.push(`${ctx}.anoRef inválido`); return null; }
+    if (r.fimVigencia !== undefined && r.fimVigencia !== '' && !isValidYM(r.fimVigencia)) {
+      errs.push(`${ctx}.fimVigencia inválido`);
+      return null;
+    }
     const item = {
       id: cleanStr(r.id) || generateId('rec'),
       responsavel: r.responsavel,
@@ -152,13 +167,12 @@ export function validateImport(obj) {
       mesRef,
       anoRef
     };
-    if (Array.isArray(r.mesesRecebidos)) {
-      const validMonths = Array.from(
-        new Set(r.mesesRecebidos.filter((ym) => isValidYM(ym)).map((ym) => ym.trim()))
-      ).slice(0, 600);
-      if (validMonths.length > 0) {
-        item.mesesRecebidos = validMonths;
-      }
+    if (isValidYM(r.fimVigencia)) {
+      item.fimVigencia = r.fimVigencia.trim();
+    }
+    const validMonths = sanitizeYMList(r.mesesRecebidos);
+    if (validMonths.length > 0) {
+      item.mesesRecebidos = validMonths;
     }
     return item;
   });
@@ -177,6 +191,14 @@ export function validateImport(obj) {
     const anoRef = d.anoRef !== undefined ? d.anoRef : parts.ano;
     if (!isIntInRange(mesRef, 1, 12)) { errs.push(`${ctx}.mesRef inválido`); return null; }
     if (!isIntInRange(anoRef, 1900, 2100)) { errs.push(`${ctx}.anoRef inválido`); return null; }
+    if (d.recorrente !== undefined && typeof d.recorrente !== 'boolean') {
+      errs.push(`${ctx}.recorrente inválido`);
+      return null;
+    }
+    if (d.fimVigencia !== undefined && d.fimVigencia !== '' && !isValidYM(d.fimVigencia)) {
+      errs.push(`${ctx}.fimVigencia inválido`);
+      return null;
+    }
     const item = {
       id: cleanStr(d.id) || generateId('desp'),
       responsavel: d.responsavel,
@@ -191,6 +213,16 @@ export function validateImport(obj) {
     };
     const assId = cleanStr(d.assinaturaId);
     if (assId) item.assinaturaId = assId;
+    if (d.recorrente === true) {
+      item.recorrente = true;
+      if (isValidYM(d.fimVigencia)) {
+        item.fimVigencia = d.fimVigencia.trim();
+      }
+      const validPagos = sanitizeYMList(d.mesesPagos);
+      if (validPagos.length > 0) {
+        item.mesesPagos = validPagos;
+      }
+    }
     return item;
   });
 

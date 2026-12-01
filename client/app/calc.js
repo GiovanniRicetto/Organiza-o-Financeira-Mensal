@@ -1,5 +1,16 @@
-import { RESPONSAVEIS, CATEGORIAS, DEFAULT_TETOS, isReceitaRecorrente } from './schema.js';
-import { parseISODateParts } from './format.js';
+import {
+  RESPONSAVEIS,
+  CATEGORIAS,
+  DEFAULT_TETOS,
+  isReceitaRecorrente,
+  isReceitaBeneficio,
+  isDespesaBeneficio
+} from './schema.js';
+import { parseISODateParts, formatYM, parseYMParts } from './format.js';
+
+function round2(num) {
+  return Math.round((Number(num) || 0) * 100) / 100;
+}
 
 /**
  * Soma N meses a um par (ano, mes 1..12) sem risco de fuso horário.
@@ -206,10 +217,10 @@ function matchAssinaturaComItem(assinatura, item) {
 export function assinaturaJaLancadaNoPeriodo(assinatura, state, filters) {
   if (!assinatura || !state || !filters) return null;
   const cartoesMap = resolveCartoesMap(state.cartoes);
+  const despesasDoPeriodo = despesasNoPeriodo(state, { ...filters, visao: 'Todos' });
 
-  for (const d of state.despesas || []) {
+  for (const d of despesasDoPeriodo) {
     if (d.formaPagamento === 'Cartão de Crédito') continue;
-    if (!matchPeriodo(d, filters)) continue;
     if (matchAssinaturaComItem(assinatura, d)) {
       return { tipo: 'despesa', id: d.id, descricao: d.descricao };
     }
@@ -284,19 +295,10 @@ export function diagnosticoAssinaturasPeriodo(state, filters) {
  * Projeta despesas de operações de crédito e assinaturas para todos os 12 meses do ano selecionado.
  */
 export function projetarDespesasCreditoAno(state, filters) {
-  const ano =
-    filters?.ano !== undefined && filters?.ano !== null && filters?.ano !== 'todos'
-      ? Number(filters.ano)
-      : new Date().getFullYear();
-  const visao = filters?.visao || 'Todos';
-  const rows = [];
-  for (let mes = 1; mes <= 12; mes += 1) {
-    rows.push(
-      ...projetarDespesasCredito(state, { mes, ano, visao }),
-      ...projetarDespesasAssinaturas(state, { mes, ano, visao })
-    );
-  }
-  return rows;
+  return collectYearRows(filters, (f) => [
+    ...projetarDespesasCredito(state, f),
+    ...projetarDespesasAssinaturas(state, f)
+  ]);
 }
 
 /**
@@ -372,11 +374,11 @@ export function matchPeriodo(rec, filters) {
   return true;
 }
 
-/**
- * Retorna todas as receitas efetivas no período, mantendo registros recorrentes
- * ("Salário" e "VA e VR") ativos em todos os meses seguintes a partir de (anoRef, mesRef) até serem removidos.
- */
-export function receitasNoPeriodo(state, filters) {
+function projectRecurringList(
+  items,
+  filters,
+  { isRecorrente, origem, idPrefix, doneListField, doneStatus, pendingStatus }
+) {
   const visao = filters?.visao || 'Todos';
   const targetMes = Number(filters?.mes) || 1;
   const hasSpecificAno =
@@ -384,30 +386,37 @@ export function receitasNoPeriodo(state, filters) {
   const targetAno = hasSpecificAno ? Number(filters.ano) : null;
   const rows = [];
 
-  for (const r of state?.receitas || []) {
-    if (!matchVisao(r.responsavel, visao)) continue;
-    if (matchPeriodo(r, filters)) {
-      rows.push(r);
+  for (const item of items || []) {
+    if (!matchVisao(item.responsavel, visao)) continue;
+    const recorrente = isRecorrente(item);
+    const endParts = recorrente && item.fimVigencia ? parseYMParts(item.fimVigencia) : null;
+    const endTotal = endParts ? endParts.ano * 12 + (endParts.mes - 1) : null;
+
+    if (matchPeriodo(item, filters)) {
+      const baseTotal = item.anoRef * 12 + (item.mesRef - 1);
+      if (endTotal !== null && baseTotal > endTotal) continue;
+      rows.push(item);
       continue;
     }
-    if (!isReceitaRecorrente(r.categoria)) continue;
+    if (!recorrente) continue;
 
-    const startTotal = r.anoRef * 12 + (r.mesRef - 1);
-    const effectiveAno = targetAno !== null ? targetAno : Math.max(r.anoRef, new Date().getFullYear());
+    const startTotal = item.anoRef * 12 + (item.mesRef - 1);
+    const effectiveAno = targetAno !== null ? targetAno : Math.max(item.anoRef, new Date().getFullYear());
     const targetTotal = effectiveAno * 12 + (targetMes - 1);
     if (targetTotal <= startTotal) continue;
+    if (endTotal !== null && targetTotal > endTotal) continue;
 
-    const parts = parseISODateParts(r.data);
-    const targetYM = `${effectiveAno}-${String(targetMes).padStart(2, '0')}`;
-    const isRecebido = Array.isArray(r.mesesRecebidos) && r.mesesRecebidos.includes(targetYM);
+    const parts = parseISODateParts(item.data);
+    const targetYM = formatYM(effectiveAno, targetMes);
+    const isDone = Array.isArray(item[doneListField]) && item[doneListField].includes(targetYM);
 
     rows.push({
-      ...r,
-      id: `proj-sal-${r.id}-${effectiveAno}-${targetMes}`,
-      origem: 'salario_recorrente',
-      origemId: r.id,
+      ...item,
+      id: `${idPrefix}-${item.id}-${effectiveAno}-${targetMes}`,
+      origem,
+      origemId: item.id,
       data: formatYMDate(effectiveAno, targetMes, parts?.dia || 1),
-      status: isRecebido ? 'Recebido' : 'Pendente',
+      status: isDone ? doneStatus : pendingStatus,
       mesRef: targetMes,
       anoRef: effectiveAno,
       periodoYM: targetYM
@@ -415,6 +424,62 @@ export function receitasNoPeriodo(state, filters) {
   }
 
   return rows;
+}
+
+/**
+ * Retorna todas as receitas efetivas no período, mantendo registros recorrentes
+ * (Salário CLT/PJ e VA/VR) ativos nos meses seguintes até fimVigencia ou remoção.
+ */
+export function receitasNoPeriodo(state, filters) {
+  return projectRecurringList(state?.receitas, filters, {
+    isRecorrente: (r) => isReceitaRecorrente(r.categoria),
+    origem: 'salario_recorrente',
+    idPrefix: 'proj-sal',
+    doneListField: 'mesesRecebidos',
+    doneStatus: 'Recebido',
+    pendingStatus: 'Pendente'
+  });
+}
+
+/**
+ * Retorna todas as despesas manuais e recorrentes (fixas mensais) efetivas no período.
+ */
+export function despesasNoPeriodo(state, filters) {
+  return projectRecurringList(state?.despesas, filters, {
+    isRecorrente: (d) => d.recorrente === true,
+    origem: 'despesa_recorrente',
+    idPrefix: 'proj-desp',
+    doneListField: 'mesesPagos',
+    doneStatus: 'Pago',
+    pendingStatus: 'Pendente'
+  });
+}
+
+function collectYearRows(filters, rowFn) {
+  const ano =
+    filters?.ano !== undefined && filters?.ano !== null && filters?.ano !== 'todos'
+      ? Number(filters.ano)
+      : new Date().getFullYear();
+  const visao = filters?.visao || 'Todos';
+  const rows = [];
+  for (let mes = 1; mes <= 12; mes += 1) {
+    rows.push(...rowFn({ mes, ano, visao }));
+  }
+  return rows;
+}
+
+/**
+ * Retorna todas as receitas efetivas (avulsas e recorrentes) nos 12 meses do ano selecionado.
+ */
+export function receitasNoAno(state, filters) {
+  return collectYearRows(filters, (f) => receitasNoPeriodo(state, f));
+}
+
+/**
+ * Retorna todas as despesas efetivas (avulsas e fixas recorrentes) nos 12 meses do ano selecionado.
+ */
+export function despesasNoAno(state, filters) {
+  return collectYearRows(filters, (f) => despesasNoPeriodo(state, f));
 }
 
 /**
@@ -1014,7 +1079,8 @@ export function evolucaoPatrimonial(rows) {
 
 /**
  * Calcula a tabela "RESUMO DE GASTOS POR CATEGORIA" com regra anti-duplicidade.
- * Inclui despesas não-cartão, parcelas de cartão no período, assinaturas ativas não duplicadas,
+ * Inclui despesas não-cartão (incluindo VR ou VA na categoria escolhida),
+ * parcelas de cartão no período, assinaturas ativas não duplicadas,
  * parcelas de dívidas e provisões anuais "Guardando".
  */
 export function gastosPorCategoria(state, filters, today = new Date()) {
@@ -1022,8 +1088,8 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
   const tetos = state.tetos || DEFAULT_TETOS;
   const cartoesMap = resolveCartoesMap(state.cartoes);
 
-  const despesasDinheiro = state.despesas.filter(
-    (d) => matchPeriodo(d, filters) && matchVisao(d.responsavel, visao) && d.formaPagamento !== 'Cartão de Crédito'
+  const despesasDinheiro = despesasNoPeriodo(state, filters).filter(
+    (d) => d.formaPagamento !== 'Cartão de Crédito'
   );
   const lancamentosAtivos = state.lancamentos
     .filter((l) => matchVisao(l.responsavel, visao) && Boolean(lancamentoNoPeriodo(l, filters, cartoesMap)))
@@ -1038,17 +1104,23 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
   );
 
   const rawTotals = new Map();
+  const rawValeTotals = new Map();
   for (const cat of CATEGORIAS) {
-    const sumDesp = despesasDinheiro
-      .filter((d) => d.categoria === cat)
+    const despCat = despesasDinheiro.filter((d) => d.categoria === cat);
+    const sumDesp = despCat.reduce((acc, d) => acc + d.valor, 0);
+    const sumDespVale = despCat
+      .filter((d) => isDespesaBeneficio(d))
       .reduce((acc, d) => acc + d.valor, 0);
     const sumCard = lancamentosAtivos
       .filter((l) => l.categoria === cat)
       .reduce((acc, l) => acc + l.valorNaFatura, 0);
-    const sumAss = assinaturasProjetadas
-      .filter((a) => a.categoria === cat)
+    const assCat = assinaturasProjetadas.filter((a) => a.categoria === cat);
+    const sumAss = assCat.reduce((acc, a) => acc + a.valor, 0);
+    const sumAssVale = assCat
+      .filter((a) => isDespesaBeneficio(a))
       .reduce((acc, a) => acc + a.valor, 0);
     rawTotals.set(cat, sumDesp + sumCard + sumAss);
+    rawValeTotals.set(cat, sumDespVale + sumAssVale);
   }
 
   rawTotals.set(
@@ -1063,9 +1135,12 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
   );
 
   const totalGeral = CATEGORIAS.reduce((acc, cat) => acc + (rawTotals.get(cat) || 0), 0);
+  const totalValeGeral = CATEGORIAS.reduce((acc, cat) => acc + (rawValeTotals.get(cat) || 0), 0);
 
   const rows = CATEGORIAS.map((categoria) => {
     const totalGasto = rawTotals.get(categoria) || 0;
+    const gastoVale = rawValeTotals.get(categoria) || 0;
+    const gastoConta = totalGasto - gastoVale;
     const teto = Number(tetos[categoria] ?? DEFAULT_TETOS[categoria] ?? 0);
     const pctTotal = totalGeral > 0 ? totalGasto / totalGeral : 0;
     const diferenca = teto - totalGasto;
@@ -1073,6 +1148,8 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
     return {
       categoria,
       totalGasto,
+      gastoConta,
+      gastoVale,
       pctTotal,
       teto,
       diferenca,
@@ -1089,6 +1166,8 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
     total: {
       categoria: 'TOTAL GASTOS CONSOLIDADOS',
       totalGasto: totalGeral,
+      gastoConta: totalGeral - totalValeGeral,
+      gastoVale: totalValeGeral,
       pctTotal: totalGeral > 0 ? 1 : 0,
       teto: tetoTotal,
       diferenca: diferencaTotal,
@@ -1098,29 +1177,54 @@ export function gastosPorCategoria(state, filters, today = new Date()) {
 }
 
 /**
- * Calcula os 6 KPIs principais da Aba 1 (Resumo) + detalhamento Realizado vs. Pendente.
+ * Calcula os KPIs principais da Aba 1 (Resumo) separando Em Conta vs. Vale (VR/VA) vs. Mês Todo.
  */
 export function kpis(state, filters, today = new Date()) {
   const visao = filters?.visao || 'Todos';
   const receitasPeriodo = receitasNoPeriodo(state, filters);
-  const totalReceitas = receitasPeriodo.reduce((acc, r) => acc + r.valor, 0);
+  const receitasContaItens = receitasPeriodo.filter((r) => !isReceitaBeneficio(r));
+  const receitasValeItens = receitasPeriodo.filter((r) => isReceitaBeneficio(r));
+
+  const receitasConta = receitasContaItens.reduce((acc, r) => acc + r.valor, 0);
+  const receitasVale = receitasValeItens.reduce((acc, r) => acc + r.valor, 0);
+  const totalReceitas = receitasConta + receitasVale;
+
   const receitasRecebidas = receitasPeriodo
     .filter((r) => r.status === 'Recebido')
     .reduce((acc, r) => acc + r.valor, 0);
   const receitasPendentes = totalReceitas - receitasRecebidas;
 
+  const receitasContaRecebidas = receitasContaItens
+    .filter((r) => r.status === 'Recebido')
+    .reduce((acc, r) => acc + r.valor, 0);
+  const receitasContaPendentes = receitasConta - receitasContaRecebidas;
+
+  const receitasValeRecebidas = receitasValeItens
+    .filter((r) => r.status === 'Recebido')
+    .reduce((acc, r) => acc + r.valor, 0);
+  const receitasValePendentes = receitasVale - receitasValeRecebidas;
+
   const catResumo = gastosPorCategoria(state, filters, today);
   const totalGastos = catResumo.total.totalGasto;
+  const gastosVale = catResumo.total.gastoVale;
+  const gastosContaCartao = catResumo.total.gastoConta;
+
+  const saldoConta = receitasConta - gastosContaCartao;
+  const saldoVale = receitasVale - gastosVale;
   const saldoLiquido = totalReceitas - totalGastos;
+
   const faturaCartoes = resumoCartoes(state, visao, filters).total.faturaAtual;
   const saldoDevedorDividas = resumoDividas(state, visao, filters, today).total.saldoDevedor;
   const patrimonioInvestido = investimentosCalc(state, visao).total.saldoAtual;
 
-  const despesasDinheiro = state.despesas.filter(
-    (d) => matchPeriodo(d, filters) && matchVisao(d.responsavel, visao) && d.formaPagamento !== 'Cartão de Crédito'
+  const despesasDinheiro = despesasNoPeriodo(state, filters).filter(
+    (d) => d.formaPagamento !== 'Cartão de Crédito'
   );
   const creditosPeriodo = projetarDespesasCredito(state, filters);
   const assinaturasPeriodo = projetarDespesasAssinaturas(state, filters);
+  const provisoesMensal = state.provisoes
+    .filter((p) => matchVisao(p.responsavel, visao) && p.status === 'Guardando')
+    .reduce((acc, p) => acc + p.valorAnual / 12, 0);
   const itensGasto = [...despesasDinheiro, ...creditosPeriodo, ...assinaturasPeriodo];
 
   const gastosPagos = itensGasto
@@ -1132,42 +1236,88 @@ export function kpis(state, filters, today = new Date()) {
   const gastosPendentes = itensGasto
     .filter((g) => g.status === 'Pendente')
     .reduce((acc, g) => acc + g.valor, 0);
+  const gastosContaPagos = itensGasto
+    .filter((g) => g.status === 'Pago' && !isDespesaBeneficio(g))
+    .reduce((acc, g) => acc + g.valor, 0);
+  const gastosValePagos = itensGasto
+    .filter((g) => g.status === 'Pago' && isDespesaBeneficio(g))
+    .reduce((acc, g) => acc + g.valor, 0);
 
   return {
     totalReceitas,
+    receitasConta,
+    receitasVale,
     totalGastos,
+    gastosContaCartao,
+    gastosVale,
     saldoLiquido,
+    saldoConta,
+    saldoVale,
     faturaCartoes,
     saldoDevedorDividas,
     patrimonioInvestido,
     detalhesCaixa: {
       receitasRecebidas,
       receitasPendentes,
+      receitasContaRecebidas,
+      receitasContaPendentes,
+      receitasValeRecebidas,
+      receitasValePendentes,
       gastosPagos,
       gastosPendentes,
       gastosAtrasados,
-      saldoRealizado: receitasRecebidas - gastosPagos
+      provisoesMensal,
+      gastosContaPagos,
+      gastosValePagos,
+      saldoRealizado: receitasRecebidas - gastosPagos,
+      saldoRealizadoConta: receitasContaRecebidas - gastosContaPagos,
+      saldoRealizadoVale: receitasValeRecebidas - gastosValePagos
     }
   };
 }
 
 /**
- * Totalizadores brutos da Aba 2 (Entradas e Gastos), incluindo despesas manuais, crédito e assinaturas projetadas.
+ * Totalizadores da Aba 2 (Entradas e Gastos), aplicando anti-duplicidade para "Cartão de Crédito"
+ * e separando receitas/despesas Em Conta vs. Vale (VR/VA).
  */
 export function totaisAba2(state, filters) {
-  const visao = filters?.visao || 'Todos';
-  const totalReceitas = receitasNoPeriodo(state, filters)
+  const receitasPeriodo = receitasNoPeriodo(state, filters);
+  const receitasConta = receitasPeriodo
+    .filter((r) => !isReceitaBeneficio(r))
     .reduce((acc, r) => acc + r.valor, 0);
-  const despesasManuais = state.despesas
-    .filter((d) => matchPeriodo(d, filters) && matchVisao(d.responsavel, visao))
+  const receitasVale = receitasPeriodo
+    .filter((r) => isReceitaBeneficio(r))
+    .reduce((acc, r) => acc + r.valor, 0);
+  const totalReceitas = receitasConta + receitasVale;
+
+  const despesasPeriodo = despesasNoPeriodo(state, filters);
+  const despesasValidas = despesasPeriodo.filter((d) => d.formaPagamento !== 'Cartão de Crédito');
+  const despesasCartaoIgnoradas = despesasPeriodo
+    .filter((d) => d.formaPagamento === 'Cartão de Crédito')
     .reduce((acc, d) => acc + d.valor, 0);
+  const despesasManuaisValidas = despesasValidas.reduce((acc, d) => acc + d.valor, 0);
   const despesasCredito = projetarDespesasCredito(state, filters)
     .reduce((acc, d) => acc + d.valor, 0);
-  const despesasAssinaturas = projetarDespesasAssinaturas(state, filters)
-    .reduce((acc, d) => acc + d.valor, 0);
+  const assinaturasPeriodo = projetarDespesasAssinaturas(state, filters);
+  const despesasAssinaturas = assinaturasPeriodo.reduce((acc, d) => acc + d.valor, 0);
+
+  const totalDespesas = despesasManuaisValidas + despesasCredito + despesasAssinaturas;
+  const gastosVale =
+    despesasValidas.filter((d) => isDespesaBeneficio(d)).reduce((acc, d) => acc + d.valor, 0) +
+    assinaturasPeriodo.filter((a) => isDespesaBeneficio(a)).reduce((acc, a) => acc + a.valor, 0);
+  const gastosContaCartao = totalDespesas - gastosVale;
+
   return {
     totalReceitas,
-    totalDespesas: despesasManuais + despesasCredito + despesasAssinaturas
+    receitasConta,
+    receitasVale,
+    totalDespesas,
+    totalDespesasBruto: totalDespesas + despesasCartaoIgnoradas,
+    despesasCartaoIgnoradas,
+    gastosVale,
+    gastosContaCartao,
+    saldoVale: receitasVale - gastosVale,
+    saldoConta: receitasConta - gastosContaCartao
   };
 }
 
@@ -1181,15 +1331,25 @@ export function comparativoPorPessoa(state, filters, today = new Date()) {
     return {
       responsavel: resp,
       receitas: k.totalReceitas,
+      receitasConta: k.receitasConta,
+      receitasVale: k.receitasVale,
       despesas: k.totalGastos,
+      despesasConta: k.gastosContaCartao,
+      despesasVale: k.gastosVale,
       saldoLiquido: k.saldoLiquido,
+      saldoConta: k.saldoConta,
+      saldoVale: k.saldoVale,
       investimentos: k.patrimonioInvestido,
       dividas: k.saldoDevedorDividas
     };
   });
 
   const receitas = rows.reduce((acc, r) => acc + r.receitas, 0);
+  const receitasConta = rows.reduce((acc, r) => acc + r.receitasConta, 0);
+  const receitasVale = rows.reduce((acc, r) => acc + r.receitasVale, 0);
   const despesas = rows.reduce((acc, r) => acc + r.despesas, 0);
+  const despesasConta = rows.reduce((acc, r) => acc + r.despesasConta, 0);
+  const despesasVale = rows.reduce((acc, r) => acc + r.despesasVale, 0);
   const investimentos = rows.reduce((acc, r) => acc + r.investimentos, 0);
   const dividas = rows.reduce((acc, r) => acc + r.dividas, 0);
 
@@ -1198,8 +1358,14 @@ export function comparativoPorPessoa(state, filters, today = new Date()) {
     total: {
       responsavel: 'Total Geral',
       receitas,
+      receitasConta,
+      receitasVale,
       despesas,
+      despesasConta,
+      despesasVale,
       saldoLiquido: receitas - despesas,
+      saldoConta: receitasConta - despesasConta,
+      saldoVale: receitasVale - despesasVale,
       investimentos,
       dividas
     }
@@ -1207,18 +1373,23 @@ export function comparativoPorPessoa(state, filters, today = new Date()) {
 }
 
 /**
- * Calcula o rateio das despesas conjuntas líquidas entre Ana e Giovanni (50/50 e proporcional à renda).
+ * Calcula o rateio das despesas conjuntas líquidas entre Ana e Giovanni (50/50 e proporcional à renda em conta).
  */
 export function rateioCasal(state, filters, today = new Date()) {
   const comp = comparativoPorPessoa(state, filters, today);
-  const ana = comp.rows.find((r) => r.responsavel === 'Ana') || { receitas: 0, despesas: 0 };
-  const giovanni = comp.rows.find((r) => r.responsavel === 'Giovanni') || { receitas: 0, despesas: 0 };
-  const conjunto = comp.rows.find((r) => r.responsavel === 'Conjunto') || { receitas: 0, despesas: 0 };
+  const ana = comp.rows.find((r) => r.responsavel === 'Ana') || { receitas: 0, receitasConta: 0, despesas: 0 };
+  const giovanni = comp.rows.find((r) => r.responsavel === 'Giovanni') || { receitas: 0, receitasConta: 0, despesas: 0 };
+  const conjunto = comp.rows.find((r) => r.responsavel === 'Conjunto') || { receitas: 0, receitasConta: 0, despesas: 0 };
 
   const despesaConjuntaLiquida = Math.max(0, conjunto.despesas - conjunto.receitas);
-  const rendaCasal = ana.receitas + giovanni.receitas;
-  const pctAna = rendaCasal > 0 ? ana.receitas / rendaCasal : 0.5;
-  const pctGiovanni = rendaCasal > 0 ? giovanni.receitas / rendaCasal : 0.5;
+  const rendaContaCasal = ana.receitasConta + giovanni.receitasConta;
+  const rendaTotalCasal = ana.receitas + giovanni.receitas;
+  const usaConta = rendaContaCasal > 0;
+  const rendaCasal = usaConta ? rendaContaCasal : rendaTotalCasal;
+  const rendaAna = usaConta ? ana.receitasConta : ana.receitas;
+  const rendaGiovanni = usaConta ? giovanni.receitasConta : giovanni.receitas;
+  const pctAna = rendaCasal > 0 ? rendaAna / rendaCasal : 0.5;
+  const pctGiovanni = rendaCasal > 0 ? rendaGiovanni / rendaCasal : 0.5;
 
   return {
     despesaConjuntaLiquida,
@@ -1249,6 +1420,8 @@ export function planejamentoOrcamento(state, filters, today = new Date()) {
   const metas = resumoMetas(state, visao, today);
 
   const receitaPrevista = k.totalReceitas;
+  const receitaContaPrevista = k.receitasConta;
+  const receitaValePrevista = k.receitasVale;
   const tetoTotal = cat.total.teto;
   const gastoAtual = k.totalGastos;
   const saldoLivreTetos = receitaPrevista - tetoTotal;
@@ -1263,6 +1436,8 @@ export function planejamentoOrcamento(state, filters, today = new Date()) {
 
   return {
     receitaPrevista,
+    receitaContaPrevista,
+    receitaValePrevista,
     tetoTotal,
     gastoAtual,
     saldoLivreTetos,
@@ -1286,6 +1461,50 @@ export function progressLevel(pct) {
     return 'warn';
   }
   return 'danger';
+}
+
+/**
+ * Calcula o valor unitário da parcela dado o valor total e a quantidade de parcelas.
+ */
+export function calcValorParcela(valorTotal, totalParcelas) {
+  const total = Number(valorTotal);
+  const n = Math.max(1, Number(totalParcelas) || 1);
+  if (!Number.isFinite(total) || total < 0) return 0;
+  return round2(total / n);
+}
+
+/**
+ * Encerra uma receita ou despesa recorrente antes de (ano, mes), preservando o histórico anterior.
+ */
+export function encerrarRecorrenciaEm(lista, origemId, mes, ano) {
+  const prev = addMonthsYM(Number(ano), Number(mes), -1);
+  const prevYM = formatYM(prev.ano, prev.mes);
+  return (lista || []).map((item) =>
+    item.id === origemId ? { ...item, fimVigencia: prevYM } : item
+  );
+}
+
+/**
+ * Aplica um aporte positivo a um ativo de investimento, atualizando totalAportado e saldoAtual.
+ */
+export function aplicarAporteInvestimento(inv, valorAporte) {
+  const v = Math.max(0, Number(valorAporte) || 0);
+  return {
+    ...inv,
+    totalAportado: round2(inv.totalAportado + v),
+    saldoAtual: round2(inv.saldoAtual + v)
+  };
+}
+
+/**
+ * Aplica um aporte positivo a uma meta financeira, atualizando valorGuardado.
+ */
+export function aplicarAporteMeta(meta, valorAporte) {
+  const v = Math.max(0, Number(valorAporte) || 0);
+  return {
+    ...meta,
+    valorGuardado: round2(meta.valorGuardado + v)
+  };
 }
 
 /**
@@ -1351,17 +1570,21 @@ export function sortByDateDesc(a, b) {
 }
 
 /**
- * Filtra lançamento por texto (descrição ou categoria) e status.
+ * Filtra lançamento por texto (descrição ou categoria), status e forma de pagamento opcional.
  */
-export function matchBuscaEStatus(item, texto, status) {
+export function matchBuscaEStatus(item, texto, status, formaPagamento = 'Todos') {
   if (status && status !== 'Todos' && item.status !== status) {
+    return false;
+  }
+  if (formaPagamento && formaPagamento !== 'Todos' && item.formaPagamento !== formaPagamento) {
     return false;
   }
   if (texto) {
     const q = String(texto).toLowerCase();
     const desc = String(item.descricao || '').toLowerCase();
     const cat = String(item.categoria || '').toLowerCase();
-    return desc.includes(q) || cat.includes(q);
+    const forma = String(item.formaPagamento || '').toLowerCase();
+    return desc.includes(q) || cat.includes(q) || forma.includes(q);
   }
   return true;
 }

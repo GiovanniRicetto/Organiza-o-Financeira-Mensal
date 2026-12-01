@@ -1,6 +1,11 @@
 import { formatBRL, formatPct } from '../format.js';
 import { RESPONSAVEIS, CLASSES_ATIVO } from '../schema.js';
-import { investimentosCalc, investimentosPorResponsavel, matchVisao } from '../calc.js';
+import {
+  investimentosCalc,
+  investimentosPorResponsavel,
+  aplicarAporteInvestimento,
+  matchVisao
+} from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, openForm, confirmDialog, toast, toastUndo, moneySpan } from '../ui.js';
 import { renderDoughnutChart } from '../charts.js';
@@ -76,7 +81,34 @@ export function render(container, { state, filters, setState }) {
       ],
       rows: carteira.rows,
       totalRow: carteira.total,
-      onEdit: (inv) => abrirFormAtivo(inv),
+      extraActions: [
+        {
+          icon: 'add_circle',
+          label: 'Registrar + Aporte',
+          onClick: async (inv) => {
+            const raw = state.investimentos.find((item) => item.id === inv.id) || inv;
+            const res = await openForm({
+              title: `Novo Aporte — ${raw.ativo}`,
+              initialHint: `Total Aportado atual: ${formatBRL(raw.totalAportado)} · Saldo Atual: ${formatBRL(raw.saldoAtual)}. O aporte será somado em ambos.`,
+              values: { aporte: 0 },
+              validate: (data) => (data.aporte <= 0 ? 'Informe um aporte maior que zero.' : null),
+              fields: [{ name: 'aporte', label: 'Valor do Aporte (R$)', type: 'money', min: 0.01 }]
+            });
+            if (!res) return;
+            setState((prev) => ({
+              ...prev,
+              investimentos: prev.investimentos.map((item) =>
+                item.id === raw.id ? aplicarAporteInvestimento(item, res.aporte) : item
+              )
+            }));
+            toast(`Aporte de ${formatBRL(res.aporte)} registrado em "${raw.ativo}".`);
+          }
+        }
+      ],
+      onEdit: (inv) => {
+        const raw = state.investimentos.find((item) => item.id === inv.id) || inv;
+        abrirFormAtivo(raw);
+      },
       onDelete: async (inv) => {
         const ok = await confirmDialog('Excluir Ativo', `Deseja excluir "${inv.ativo}"?`, 'Excluir');
         if (!ok) return;

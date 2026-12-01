@@ -339,7 +339,7 @@ describe('app.js integration & security', () => {
     assert.equal(rGet.status, 200);
     assert.equal(rGet.body.configured, true);
     assert.equal(rGet.body.storage, 'postgres');
-    assert.equal(rGet.body.state.despesas.length, 92);
+    assert.equal(rGet.body.state.despesas.length, 93);
 
     // Optimistic locking via HTTP PUT /api/state
     const rConflict = await agent.put('/api/state').send({ state: seed, expectedVersion: 999 });

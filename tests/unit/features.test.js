@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmptyState } from '../../client/app/schema.js';
+import { createEmptyState, CATEGORIA_VA_VR, FORMA_PAGAMENTO_VA_VR } from '../../client/app/schema.js';
 import { createSeed } from '../../client/app/seed.js';
 import {
   kpis,
@@ -63,7 +63,7 @@ describe('Fluxos completos de todas as funcionalidades (7 abas + backup)', () =>
     // Create
     state.receitas.push({
       id: 'r1', responsavel: 'Ana', data: '2026-11-05', descricao: 'Salário',
-      categoria: 'Salário', valor: 5000, status: 'Recebido', mesRef: 11, anoRef: 2026
+      categoria: 'Salário - CLT - Líquido', valor: 5000, status: 'Recebido', mesRef: 11, anoRef: 2026
     });
     state.despesas.push({
       id: 'd1', responsavel: 'Conjunto', data: '2026-11-06', descricao: 'Aluguel',
@@ -209,12 +209,70 @@ describe('Fluxos completos de todas as funcionalidades (7 abas + backup)', () =>
 
     saveState(imported.state, storage, 'ofm:data:v1');
     const reloaded = loadState(storage, createEmptyState, 'ofm:data:v1');
-    assert.equal(reloaded.receitas.length, 4);
+    assert.equal(reloaded.receitas.length, 5);
 
     // Simula "Limpar Dados" da versão de produção
     saveState(createEmptyState(), storage, 'ofm:data:v1');
     const cleared = loadState(storage, createEmptyState, 'ofm:data:v1');
     assert.equal(cleared.receitas.length, 0);
     assert.equal(cleared.tetos.Moradia, 2800);
+  });
+
+  it('separa Salário CLT/PJ de Vale (VR/VA), desconta VR/VA por categoria escolhida e projeta despesa fixa', () => {
+    const state = createEmptyState();
+    state.receitas.push(
+      {
+        id: 'r-clt', responsavel: 'Ana', data: '2026-12-05', descricao: 'Empresa A',
+        categoria: 'Salário - CLT - Líquido', valor: 6000, status: 'Recebido', mesRef: 12, anoRef: 2026
+      },
+      {
+        id: 'r-pj', responsavel: 'Giovanni', data: '2026-12-10', descricao: 'Consultoria',
+        categoria: 'Salário - PJ - Líquido', valor: 4000, status: 'Recebido', mesRef: 12, anoRef: 2026
+      },
+      {
+        id: 'r-va', responsavel: 'Ana', data: '2026-12-01', descricao: 'Cartão Flash',
+        categoria: CATEGORIA_VA_VR, valor: 1200, status: 'Recebido', mesRef: 12, anoRef: 2026
+      }
+    );
+    state.despesas.push(
+      {
+        id: 'd-merc', responsavel: 'Conjunto', data: '2026-12-03', descricao: 'Mercado',
+        categoria: 'Alimentação', formaPagamento: FORMA_PAGAMENTO_VA_VR, valor: 750,
+        status: 'Pago', mesRef: 12, anoRef: 2026
+      },
+      {
+        id: 'd-tab', responsavel: 'Giovanni', data: '2026-12-04', descricao: 'Tabacaria',
+        categoria: 'Lazer & Estilo de Vida', formaPagamento: FORMA_PAGAMENTO_VA_VR, valor: 150,
+        status: 'Pago', mesRef: 12, anoRef: 2026
+      },
+      {
+        id: 'd-alug', responsavel: 'Conjunto', data: '2026-12-02', descricao: 'Aluguel',
+        categoria: 'Moradia', formaPagamento: 'Boleto', valor: 2500,
+        status: 'Pago', mesRef: 12, anoRef: 2026, recorrente: true
+      }
+    );
+
+    const kDez = kpis(state, { mes: 12, ano: 2026, visao: 'Todos' });
+    assertMoney(kDez.totalReceitas, 11200);
+    assertMoney(kDez.receitasConta, 10000);
+    assertMoney(kDez.receitasVale, 1200);
+    assertMoney(kDez.gastosVale, 900);
+    assertMoney(kDez.saldoVale, 300);
+    assertMoney(kDez.saldoConta, 7500);
+    assertMoney(kDez.saldoLiquido, 7800);
+
+    const catsDez = gastosPorCategoria(state, { mes: 12, ano: 2026, visao: 'Todos' }).rows;
+    const lazer = catsDez.find((c) => c.categoria === 'Lazer & Estilo de Vida');
+    const alim = catsDez.find((c) => c.categoria === 'Alimentação');
+    assertMoney(lazer.totalGasto, 150);
+    assertMoney(lazer.gastoVale, 150);
+    assertMoney(alim.totalGasto, 750);
+    assertMoney(alim.gastoVale, 750);
+
+    // Em Jan/2027: CLT, PJ, VA/VR e Aluguel Fixo repetem automaticamente
+    const kJan = kpis(state, { mes: 1, ano: 2027, visao: 'Todos' });
+    assertMoney(kJan.receitasConta, 10000);
+    assertMoney(kJan.receitasVale, 1200);
+    assertMoney(kJan.totalGastos, 2500);
   });
 });

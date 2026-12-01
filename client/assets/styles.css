@@ -404,11 +404,19 @@ md-tabs {
   font-weight: 700;
 }
 
-/* KPI Grid 3x2 */
+/* KPI Grid 3x2 / 4x2 */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.95rem;
+}
+
+.kpi-grid.kpi-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.kpi-grid.kpi-grid-4 .kpi-value {
+  font-size: 1.18rem;
 }
 
 .kpi-card {
@@ -575,6 +583,26 @@ md-tabs {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
+}
+
+.cell-stack-num {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+}
+
+.cell-sub-note {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.choice-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
 }
 
 /* Native MD3-styled fields (date, month, inline number) */
@@ -1127,6 +1155,12 @@ md-dialog.help-dialog {
   }
 }
 
+@media (max-width: 1100px) {
+  .kpi-grid.kpi-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1156,6 +1190,7 @@ md-dialog.help-dialog {
   }
 
   .kpi-grid,
+  .kpi-grid.kpi-grid-4,
   .rateio-grid {
     grid-template-columns: minmax(0, 1fr);
   }

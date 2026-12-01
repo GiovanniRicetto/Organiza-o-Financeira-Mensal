@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmptyState, DEFAULT_TETOS } from '../../client/app/schema.js';
+import { createEmptyState, DEFAULT_TETOS, CATEGORIA_VA_VR, FORMA_PAGAMENTO_VA_VR } from '../../client/app/schema.js';
 import { createSeed } from '../../client/app/seed.js';
 import {
   DATA_KEY,
@@ -23,8 +23,8 @@ function createMemoryStorage() {
 describe('storage.js', () => {
   it('seed inicial contém exatamente as quantidades esperadas', () => {
     const seed = createSeed();
-    assert.equal(seed.receitas.length, 4);
-    assert.equal(seed.despesas.length, 12);
+    assert.equal(seed.receitas.length, 5);
+    assert.equal(seed.despesas.length, 13);
     assert.equal(seed.cartoes.length, 3);
     assert.equal(seed.lancamentos.length, 9);
     assert.equal(seed.dividas.length, 4);
@@ -139,18 +139,42 @@ describe('storage.js', () => {
     assert.equal(res.state.receitas[0].descricao.length, 200);
     assert.ok(res.state.receitas[0].id.startsWith('rec-'));
 
-    // Novas categorias de receita (PLR, 13º 1, 13º 2, Férias, VA e VR) e mesesRecebidos
+    // Categorias novas (CLT/PJ, 13º, Férias, VR/VA) + migração de legado + vigência e despesa fixa
     const novasCats = createEmptyState();
     novasCats.receitas.push(
       { responsavel: 'Ana', data: '2026-03-10', descricao: 'PLR', categoria: 'Salario - PLR', valor: 4000, status: 'Recebido', mesesRecebidos: ['2026-04'] },
       { responsavel: 'Ana', data: '2026-11-30', descricao: '13o Parcela 1', categoria: 'Salário - 13º 1', valor: 3000, status: 'Recebido' },
       { responsavel: 'Ana', data: '2026-12-20', descricao: '13o Parcela 2', categoria: 'Salário - 13º 2', valor: 3000, status: 'Pendente' },
       { responsavel: 'Giovanni', data: '2026-07-01', descricao: 'Férias', categoria: 'Salário - Férias', valor: 4500, status: 'Recebido' },
-      { responsavel: 'Giovanni', data: '2026-05-01', descricao: 'Benefício', categoria: 'VA e VR', valor: 1100, status: 'Recebido' }
+      { responsavel: 'Giovanni', data: '2026-05-01', descricao: 'Benefício', categoria: 'VA e VR', valor: 1100, status: 'Recebido', fimVigencia: '2026-11' },
+      { responsavel: 'Ana', data: '2026-05-05', descricao: 'Salário antigo', categoria: 'Salário', valor: 5000, status: 'Recebido' },
+      { responsavel: 'Giovanni', data: '2026-05-05', descricao: 'PJ', categoria: 'Salário - PJ - Líquido', valor: 8000, status: 'Recebido' }
+    );
+    novasCats.despesas.push(
+      { responsavel: 'Ana', data: '2026-05-10', descricao: 'Tabacaria', categoria: 'Lazer & Estilo de Vida', formaPagamento: FORMA_PAGAMENTO_VA_VR, valor: 120, status: 'Pago' },
+      { responsavel: 'Conjunto', data: '2026-05-02', descricao: 'Aluguel', categoria: 'Moradia', formaPagamento: 'Dinheiro', valor: 2000, status: 'Pago', recorrente: true, mesesPagos: ['2026-06'], fimVigencia: '2026-12' }
     );
     const resNovas = validateImport(novasCats);
     assert.equal(resNovas.ok, true);
     assert.equal(resNovas.state.receitas[0].categoria, 'Salário - PLR');
     assert.deepEqual(resNovas.state.receitas[0].mesesRecebidos, ['2026-04']);
+    assert.equal(resNovas.state.receitas[1].categoria, '13º Salário - 1ª Parcela (Líquido)');
+    assert.equal(resNovas.state.receitas[2].categoria, '13º Salário - 2ª Parcela (Líquido)');
+    assert.equal(resNovas.state.receitas[3].categoria, 'Férias (Líquido)');
+    assert.equal(resNovas.state.receitas[4].categoria, CATEGORIA_VA_VR);
+    assert.equal(resNovas.state.receitas[4].fimVigencia, '2026-11');
+    assert.equal(resNovas.state.receitas[5].categoria, 'Salário - CLT - Líquido');
+    assert.equal(resNovas.state.receitas[6].categoria, 'Salário - PJ - Líquido');
+    assert.equal(resNovas.state.despesas[0].formaPagamento, FORMA_PAGAMENTO_VA_VR);
+    assert.equal(resNovas.state.despesas[1].recorrente, true);
+    assert.deepEqual(resNovas.state.despesas[1].mesesPagos, ['2026-06']);
+    assert.equal(resNovas.state.despesas[1].fimVigencia, '2026-12');
+
+    const badVigencia = createEmptyState();
+    badVigencia.receitas.push({
+      responsavel: 'Ana', data: '2026-05-05', descricao: 'Sal', categoria: 'Salário - CLT - Líquido',
+      valor: 1000, status: 'Recebido', fimVigencia: '2026-99'
+    });
+    assert.equal(validateImport(badVigencia).ok, false);
   });
 });

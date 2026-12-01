@@ -23,19 +23,19 @@ export const HELP_STEPS = [
     id: 'resumo',
     tab: 'resumo',
     icon: 'dashboard',
-    title: '3. Resumo e Tetos por Categoria',
-    summary: 'Acompanhe o saldo mensal, barras de progresso e edite suas metas de gasto.',
+    title: '3. Resumo, Vale (VR/VA) e Tetos por Categoria',
+    summary: 'Acompanhe a renda do mês todo, Salário em Conta, saldo exclusivo do Vale (VR/VA) e metas de gasto.',
     detail:
-      'Na aba Resumo, edite o campo Meta / Teto (R$) diretamente na tabela. As barras mudam de cor automaticamente: verde (< 80%), amarelo (80%–99%) e vermelho (≥ 100%). Gastos no Cartão não são duplicados.'
+      'Na aba Resumo, veja a renda do mês todo (Salário + Vale) separada do saldo em conta e do saldo disponível do Vale (VR/VA). Edite Meta / Teto (R$) inline na tabela: despesas no VR/VA somam no teto da categoria escolhida. Gastos no Cartão não são duplicados.'
   },
   {
     id: 'entradas',
     tab: 'entradas',
     icon: 'swap_vert',
-    title: '4. Entradas e Gastos',
-    summary: 'Registre salários, rendas extras e pagamentos em PIX, Boleto, Débito ou Cartão.',
+    title: '4. Entradas, Vale (VR/VA) e Despesas Fixas',
+    summary: 'Registre Salário CLT/PJ Líquido, Vale (VR/VA), despesas fixas mensais e pagamentos em PIX, Dinheiro, Débito, Boleto ou VR/VA.',
     detail:
-      'Use o botão + Nova Receita ou + Nova Despesa, ou edite/exclua linhas pelas ações da tabela. Marque "Mostrar todos os lançamentos" para visualizar movimentações de outros meses.'
+      'Use + Nova Receita, + Novo Vale (VR/VA) ou + Nova Despesa. Receitas de Salário CLT/PJ, Vale e Despesas Fixas repetem mensalmente e podem ser encerradas ou reajustadas a partir de qualquer mês sem perder o histórico.'
   },
   {
     id: 'cartao',

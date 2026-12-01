@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmptyState } from '../../client/app/schema.js';
+import { createEmptyState, CATEGORIA_VA_VR, FORMA_PAGAMENTO_VA_VR } from '../../client/app/schema.js';
 import { createSeed } from '../../client/app/seed.js';
 import {
   resumoDividas,
@@ -33,6 +33,13 @@ import {
   planejamentoOrcamento,
   rateioCasal,
   receitasNoPeriodo,
+  receitasNoAno,
+  despesasNoPeriodo,
+  despesasNoAno,
+  calcValorParcela,
+  encerrarRecorrenciaEm,
+  aplicarAporteInvestimento,
+  aplicarAporteMeta,
   getAvailableYears,
   sortByDateDesc,
   matchBuscaEStatus
@@ -146,16 +153,20 @@ describe('calc.js', () => {
     assertMoney(porResp.rows.find((r) => r.responsavel === 'Conjunto').faturaAtual, 1580.50);
   });
 
-  it('calcula Resumo em Dezembro (Todos) incluindo assinaturas ativas e salário recorrente', () => {
+  it('calcula Resumo em Dezembro (Todos) incluindo assinaturas ativas e salário/VA recorrentes', () => {
     const seed = createSeed();
     const filters = { mes: 12, ano: 'todos', visao: 'Todos' };
     const k = kpis(seed, filters);
 
-    // Salário da Ana (6500, cadastrado em mai/2024) permanece ativo até ser removido
-    assertMoney(k.totalReceitas, 6500);
+    // Salário da Ana (6500) + VA/VR (1200) cadastrados em mai/2024 permanecem ativos até remoção/encerramento
+    assertMoney(k.totalReceitas, 7700);
+    assertMoney(k.receitasConta, 6500);
+    assertMoney(k.receitasVale, 1200);
     // 4225.40 + 249.60 (assinaturas ativas projetadas) = 4475.00
     assertMoney(k.totalGastos, 4475.00);
-    assertMoney(k.saldoLiquido, 2025.00);
+    assertMoney(k.saldoConta, 2025.00);
+    assertMoney(k.saldoVale, 1200.00);
+    assertMoney(k.saldoLiquido, 3225.00);
     assertMoney(k.faturaCartoes, 535.40);
     assertMoney(k.saldoDevedorDividas, 161979.35);
     assertMoney(k.patrimonioInvestido, 92750.00);
@@ -175,16 +186,22 @@ describe('calc.js', () => {
     assertMoney(cat.total.teto, 10900.00);
   });
 
-  it('calcula Resumo e totais da Aba 2 em Maio (todos e 2024) considerando fechamento do cartão e assinaturas', () => {
+  it('calcula Resumo e totais da Aba 2 em Maio (todos e 2024) considerando fechamento, anti-duplicidade e VR/VA', () => {
     const seed = createSeed();
 
     for (const ano of ['todos', 2024]) {
       const filters = { mes: 5, ano, visao: 'Todos' };
       const k = kpis(seed, filters);
-      assertMoney(k.totalReceitas, 8130.00);
-      // lanc-8 (dia 22 >= fech 12) e lanc-9 (dia 25 >= fech 25) vão para Junho (-235.00); assinaturas ativas (+249.60)
-      assertMoney(k.totalGastos, 9889.90);
-      assertMoney(k.saldoLiquido, -1759.90);
+      assertMoney(k.totalReceitas, 9330.00);
+      assertMoney(k.receitasConta, 8130.00);
+      assertMoney(k.receitasVale, 1200.00);
+      // lanc-8 (dia 22 >= fech 12) e lanc-9 (dia 25 >= fech 25) vão para Junho; assinaturas ativas (+249.60) + desp-13 VR/VA (+180.00)
+      assertMoney(k.totalGastos, 10069.90);
+      assertMoney(k.gastosVale, 180.00);
+      assertMoney(k.gastosContaCartao, 9889.90);
+      assertMoney(k.saldoConta, -1759.90);
+      assertMoney(k.saldoVale, 1020.00);
+      assertMoney(k.saldoLiquido, -739.90);
 
       const byCat = Object.fromEntries(
         gastosPorCategoria(seed, filters).rows.map((r) => [r.categoria, r.totalGasto])
@@ -193,11 +210,17 @@ describe('calc.js', () => {
       assertMoney(byCat['Alimentação'], 1110.00);
       assertMoney(byCat['Transporte'], 280.00);
       assertMoney(byCat['Saúde & Cuidados'], 644.90);
+      assertMoney(byCat['Lazer & Estilo de Vida'], 1025.70);
       assertMoney(byCat['Educação'], 320.00);
 
       const aba2 = totaisAba2(seed, filters);
-      assertMoney(aba2.totalReceitas, 8130.00);
-      assertMoney(aba2.totalDespesas, 10889.90);
+      assertMoney(aba2.totalReceitas, 9330.00);
+      assertMoney(aba2.receitasConta, 8130.00);
+      assertMoney(aba2.receitasVale, 1200.00);
+      assertMoney(aba2.despesasCartaoIgnoradas, 1550.00);
+      assertMoney(aba2.totalDespesas, 9519.90);
+      assertMoney(aba2.gastosVale, 180.00);
+      assertMoney(aba2.saldoVale, 1020.00);
     }
 
     const k2023 = kpis(seed, { mes: 5, ano: 2023, visao: 'Todos' });
@@ -209,6 +232,9 @@ describe('calc.js', () => {
     const comp = comparativoPorPessoa(seed, { mes: 12, ano: 'todos', visao: 'Todos' });
     const byResp = Object.fromEntries(comp.rows.map((r) => [r.responsavel, r]));
 
+    assertMoney(byResp.Ana.receitas, 7700.00);
+    assertMoney(byResp.Ana.receitasConta, 6500.00);
+    assertMoney(byResp.Ana.receitasVale, 1200.00);
     assertMoney(byResp.Ana.despesas, 1209.80);
     assertMoney(byResp.Giovanni.despesas, 1240.00);
     assertMoney(byResp.Conjunto.despesas, 2025.20);
@@ -570,8 +596,9 @@ describe('calc.js', () => {
     const state = createEmptyState();
 
     state.receitas.push(
-      { id: 'r1', responsavel: 'Ana', data: '2026-05-05', descricao: 'Salário Ana', categoria: 'Salário', valor: 6000, status: 'Recebido', mesRef: 5, anoRef: 2026 },
-      { id: 'r2', responsavel: 'Giovanni', data: '2026-05-10', descricao: 'Salário Gio', categoria: 'Salário', valor: 4000, status: 'Pendente', mesRef: 5, anoRef: 2026 }
+      { id: 'r1', responsavel: 'Ana', data: '2026-05-05', descricao: 'Salário Ana', categoria: 'Salário - CLT - Líquido', valor: 6000, status: 'Recebido', mesRef: 5, anoRef: 2026 },
+      { id: 'r2', responsavel: 'Giovanni', data: '2026-05-10', descricao: 'Salário Gio', categoria: 'Salário - PJ - Líquido', valor: 4000, status: 'Pendente', mesRef: 5, anoRef: 2026 },
+      { id: 'r3', responsavel: 'Ana', data: '2026-05-01', descricao: 'VR/VA Ana', categoria: CATEGORIA_VA_VR, valor: 1000, status: 'Recebido', mesRef: 5, anoRef: 2026 }
     );
     state.despesas.push(
       { id: 'd1', responsavel: 'Conjunto', data: '2026-05-02', descricao: 'Aluguel', categoria: 'Moradia', formaPagamento: 'Boleto', valor: 2000, status: 'Pago', mesRef: 5, anoRef: 2026 },
@@ -589,26 +616,36 @@ describe('calc.js', () => {
     assert.equal(prov.mesesAteVencimento, 3);
     assertMoney(prov.aporteSugerido, 600);
 
-    // Orçamento Planejamento 2.0
+    // Orçamento Planejamento 2.0 (receitaPrevista = 11000 com VA/VR, receitaContaPrevista = 10000)
     const orc = planejamentoOrcamento(state, filters, todayRef);
-    assertMoney(orc.receitaPrevista, 10000);
+    assertMoney(orc.receitaPrevista, 11000);
+    assertMoney(orc.receitaContaPrevista, 10000);
+    assertMoney(orc.receitaValePrevista, 1000);
     assertMoney(orc.tetoTotal, 10900);
-    assertMoney(orc.saldoLivreTetos, -900);
+    assertMoney(orc.saldoLivreTetos, 100);
     assertMoney(orc.provisoesAporteSugerido, 600);
     // Meta: faltam 2400 em 4 meses (Mai, Jun, Jul, Ago) -> 600/mês
     assertMoney(orc.metasAporteSugerido, 600);
     assertMoney(orc.totalCompromissos, 1200);
-    assertMoney(orc.saldoLivreCompromissos, 8800);
+    assertMoney(orc.saldoLivreCompromissos, 9800);
 
-    // Realizado vs Pendente (caixa)
+    // Realizado vs Pendente (caixa + provisões fecha exatamente com totalGastos)
     const k = kpis(state, filters, todayRef);
-    assertMoney(k.detalhesCaixa.receitasRecebidas, 6000);
+    assertMoney(k.detalhesCaixa.receitasRecebidas, 7000);
+    assertMoney(k.detalhesCaixa.receitasContaRecebidas, 6000);
+    assertMoney(k.detalhesCaixa.receitasValeRecebidas, 1000);
     assertMoney(k.detalhesCaixa.receitasPendentes, 4000);
     assertMoney(k.detalhesCaixa.gastosPagos, 2000);
     assertMoney(k.detalhesCaixa.gastosPendentes, 200);
-    assertMoney(k.detalhesCaixa.saldoRealizado, 4000);
+    assertMoney(k.detalhesCaixa.provisoesMensal, 250);
+    assertMoney(
+      k.detalhesCaixa.gastosPagos + k.detalhesCaixa.gastosPendentes + k.detalhesCaixa.gastosAtrasados + k.detalhesCaixa.provisoesMensal,
+      k.totalGastos
+    );
+    assertMoney(k.detalhesCaixa.saldoRealizado, 5000);
+    assertMoney(k.detalhesCaixa.saldoRealizadoConta, 4000);
 
-    // Rateio Casal sobre despesas Conjunto (Aluguel 2000 + Provisão 250/mês = 2250)
+    // Rateio Casal usa Renda em Conta (6000 vs 4000 -> 60% / 40%), sem ser distorcido pelo VR/VA da Ana
     const rateio = rateioCasal(state, filters, todayRef);
     assertMoney(rateio.despesaConjuntaLiquida, 2250);
     assertMoney(rateio.igualitario.ana, 1125);
@@ -617,13 +654,17 @@ describe('calc.js', () => {
     assertMoney(rateio.proporcional.giovanni, 900); // 40% de 2250
   });
 
-  it('mantém Salário e VA e VR ativos nos meses seguintes até remoção e trata demais categorias como avulsas', () => {
+  it('mantém Salário CLT/PJ e VA/VR ativos nos meses seguintes com vigência e despesa fixa mensal', () => {
     const state = createEmptyState();
     state.receitas.push(
       {
         id: 'sal-1', responsavel: 'Ana', data: '2026-05-05', descricao: 'Salário Ana',
-        categoria: 'Salário', valor: 7000, status: 'Recebido', mesRef: 5, anoRef: 2026,
+        categoria: 'Salário - CLT - Líquido', valor: 7000, status: 'Recebido', mesRef: 5, anoRef: 2026,
         mesesRecebidos: ['2026-06']
+      },
+      {
+        id: 'pj-1', responsavel: 'Giovanni', data: '2026-05-10', descricao: 'PJ Gio',
+        categoria: 'Salário - PJ - Líquido', valor: 3500, status: 'Recebido', mesRef: 5, anoRef: 2026
       },
       {
         id: 'plr-1', responsavel: 'Ana', data: '2026-05-15', descricao: 'PLR Anual',
@@ -631,39 +672,67 @@ describe('calc.js', () => {
       },
       {
         id: 'va-1', responsavel: 'Ana', data: '2026-05-01', descricao: 'Vale Alimentação',
-        categoria: 'VA e VR', valor: 900, status: 'Recebido', mesRef: 5, anoRef: 2026
+        categoria: CATEGORIA_VA_VR, valor: 900, status: 'Recebido', mesRef: 5, anoRef: 2026
       }
     );
+    state.despesas.push({
+      id: 'fixa-1', responsavel: 'Conjunto', data: '2026-05-08', descricao: 'Internet Fibra',
+      categoria: 'Moradia', formaPagamento: 'PIX', valor: 150, status: 'Pago',
+      mesRef: 5, anoRef: 2026, recorrente: true, mesesPagos: ['2026-06']
+    });
 
     // Antes do início (Abr/2026): zero
     assert.equal(receitasNoPeriodo(state, { mes: 4, ano: 2026, visao: 'Todos' }).length, 0);
+    assert.equal(despesasNoPeriodo(state, { mes: 4, ano: 2026, visao: 'Todos' }).length, 0);
 
-    // No mês de origem (Mai/2026): Salário + PLR + VA e VR = 12900
-    assertMoney(kpis(state, { mes: 5, ano: 2026, visao: 'Todos' }).totalReceitas, 12900);
+    // No mês de origem (Mai/2026): CLT + PJ + PLR + VA/VR = 16400
+    assertMoney(kpis(state, { mes: 5, ano: 2026, visao: 'Todos' }).totalReceitas, 16400);
 
-    // Em Jun/2026: Salário (Recebido via mesesRecebidos) + VA e VR (Pendente) = 7900; PLR (avulso) não repete
-    const jun = receitasNoPeriodo(state, { mes: 6, ano: 2026, visao: 'Todos' });
-    assert.equal(jun.length, 2);
-    assert.equal(jun.find((r) => r.origemId === 'sal-1').status, 'Recebido');
-    assert.equal(jun.find((r) => r.origemId === 'va-1').status, 'Pendente');
-    assertMoney(kpis(state, { mes: 6, ano: 2026, visao: 'Todos' }).totalReceitas, 7900);
+    // Em Jun/2026: CLT e Fixa marcados como realizados via mesesRecebidos/mesesPagos; PLR (avulso) não repete
+    const junRec = receitasNoPeriodo(state, { mes: 6, ano: 2026, visao: 'Todos' });
+    assert.equal(junRec.length, 3);
+    assert.equal(junRec.find((r) => r.origemId === 'sal-1').status, 'Recebido');
+    assert.equal(junRec.find((r) => r.origemId === 'pj-1').status, 'Pendente');
+    assert.equal(junRec.find((r) => r.origemId === 'va-1').status, 'Pendente');
+    assertMoney(kpis(state, { mes: 6, ano: 2026, visao: 'Todos' }).totalReceitas, 11400);
 
-    // Em Jan/2027 (virada de ano): Salário e VA e VR continuam ativos como Pendente até serem removidos
+    const junDesp = despesasNoPeriodo(state, { mes: 6, ano: 2026, visao: 'Todos' });
+    assert.equal(junDesp.length, 1);
+    assert.equal(junDesp[0].status, 'Pago');
+
+    // Encerrando salário antigo antes de Jan/2027 (fimVigencia = 2026-12): mantém em 2026 e encerra em 2027
+    state.receitas = encerrarRecorrenciaEm(state.receitas, 'sal-1', 1, 2027);
+    assert.equal(state.receitas.find((r) => r.id === 'sal-1').fimVigencia, '2026-12');
+    assert.equal(receitasNoPeriodo(state, { mes: 12, ano: 2026, visao: 'Todos' }).some((r) => r.origemId === 'sal-1'), true);
+
     const jan27 = receitasNoPeriodo(state, { mes: 1, ano: 2027, visao: 'Todos' });
-    assert.equal(jan27.length, 2);
+    assert.equal(jan27.some((r) => r.origemId === 'sal-1'), false);
+    assert.equal(jan27.length, 2); // pj-1 e va-1 seguem ativos
     assert.ok(jan27.every((r) => r.status === 'Pendente'));
-    assertMoney(totaisAba2(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalReceitas, 7900);
+    assertMoney(totaisAba2(state, { mes: 1, ano: 2027, visao: 'Todos' }).totalReceitas, 4400);
 
-    // Ao remover Salário e VA e VR, somem de todos os meses seguintes
-    state.receitas = state.receitas.filter((r) => r.id !== 'sal-1' && r.id !== 'va-1');
+    // Projeção anual de receitas e despesas em 2026 (Mai..Dez = 8 meses)
+    assert.equal(receitasNoAno(state, { ano: 2026, visao: 'Todos' }).length, 8 * 3 + 1);
+    assert.equal(despesasNoAno(state, { ano: 2026, visao: 'Todos' }).length, 8);
+
+    // Assinatura matching despesa fixa projetada evita duplicidade
+    state.assinaturas.push({
+      id: 'ass-net', servico: 'Internet Fibra', categoria: 'Moradia', periodicidade: 'Mensal',
+      valor: 150, formaPagamento: 'PIX', diaCobranca: 8, status: 'Ativa', responsavel: 'Conjunto'
+    });
+    assert.ok(assinaturaJaLancadaNoPeriodo(state.assinaturas[0], state, { mes: 7, ano: 2026, visao: 'Todos' }));
+    assertMoney(kpis(state, { mes: 7, ano: 2026, visao: 'Todos' }).totalGastos, 150);
+
+    // Ao remover PJ e VA/VR, somem de todos os meses seguintes
+    state.receitas = state.receitas.filter((r) => r.id !== 'pj-1' && r.id !== 'va-1');
     assert.equal(receitasNoPeriodo(state, { mes: 1, ano: 2027, visao: 'Todos' }).length, 0);
   });
 
-  it('ordena por data decrescente e filtra por busca textual e status', () => {
+  it('ordena por data decrescente, filtra por busca/status/pagamento e calcula helpers puros', () => {
     const items = [
-      { id: '1', data: '2026-10-01', descricao: 'Mercado Central', categoria: 'Alimentação', status: 'Pago' },
-      { id: '2', data: '2026-11-15', descricao: 'Conta de Luz', categoria: 'Moradia', status: 'Pendente' },
-      { id: '3', data: '2026-11-02', descricao: 'Internet Fibra', categoria: 'Moradia', status: 'Pago' }
+      { id: '1', data: '2026-10-01', descricao: 'Mercado Central', categoria: 'Alimentação', formaPagamento: FORMA_PAGAMENTO_VA_VR, status: 'Pago' },
+      { id: '2', data: '2026-11-15', descricao: 'Conta de Luz', categoria: 'Moradia', formaPagamento: 'PIX', status: 'Pendente' },
+      { id: '3', data: '2026-11-02', descricao: 'Tabacaria', categoria: 'Lazer & Estilo de Vida', formaPagamento: FORMA_PAGAMENTO_VA_VR, status: 'Pago' }
     ];
 
     const sorted = [...items].sort(sortByDateDesc);
@@ -671,7 +740,7 @@ describe('calc.js', () => {
 
     assert.equal(
       items.filter((i) => matchBuscaEStatus(i, 'moradia', 'Todos')).length,
-      2
+      1
     );
     assert.equal(
       items.filter((i) => matchBuscaEStatus(i, 'luz', 'Pendente')).length,
@@ -681,5 +750,20 @@ describe('calc.js', () => {
       items.filter((i) => matchBuscaEStatus(i, 'luz', 'Pago')).length,
       0
     );
+    assert.equal(
+      items.filter((i) => matchBuscaEStatus(i, '', 'Todos', FORMA_PAGAMENTO_VA_VR)).length,
+      2
+    );
+
+    assertMoney(calcValorParcela(1299.90, 10), 129.99);
+    assertMoney(calcValorParcela(100, 3), 33.33);
+    assert.equal(calcValorParcela(-10, 2), 0);
+
+    const inv = aplicarAporteInvestimento({ ativo: 'Tesouro', totalAportado: 1000, saldoAtual: 1120 }, 500.25);
+    assertMoney(inv.totalAportado, 1500.25);
+    assertMoney(inv.saldoAtual, 1620.25);
+
+    const meta = aplicarAporteMeta({ objetivo: 'Viagem', valorAlvo: 5000, valorGuardado: 1200 }, 350.50);
+    assertMoney(meta.valorGuardado, 1550.50);
   });
 });

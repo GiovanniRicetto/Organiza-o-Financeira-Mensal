@@ -3,6 +3,16 @@ import { gastosPorCategoria, kpis, comparativoPorPessoa, rateioCasal } from '../
 import { h, icon, dataTable, progressBar, moneySpan } from '../ui.js';
 import { renderDoughnutChart, renderGroupedBarChart, getThemeColors } from '../charts.js';
 
+function renderValueWithNote(mainContent, noteText) {
+  if (!noteText) return mainContent;
+  return h(
+    'div',
+    { className: 'cell-stack-num' },
+    h('span', null, mainContent),
+    h('span', { className: 'cell-sub-note' }, noteText)
+  );
+}
+
 export function render(container, { state, filters, setState, today }) {
   const k = kpis(state, filters, today);
   const catResumo = gastosPorCategoria(state, filters, today);
@@ -11,28 +21,53 @@ export function render(container, { state, filters, setState, today }) {
   const mesLabel = monthName(filters.mes).toUpperCase();
   const cx = k.detalhesCaixa;
 
-  // 1. 6 Cards KPI (grade 3x2) com ícones MD3 e detalhe Realizado vs Pendente
+  const gastoParts = [
+    `Pago: ${formatBRL(cx.gastosPagos)}`,
+    `A pagar: ${formatBRL(cx.gastosPendentes + cx.gastosAtrasados)}`
+  ];
+  if (cx.provisoesMensal > 0) {
+    gastoParts.push(`Provisões: ${formatBRL(cx.provisoesMensal)}`);
+  }
+  if (k.gastosVale > 0) {
+    gastoParts.push(`VR/VA: ${formatBRL(k.gastosVale)}`);
+  }
+
+  // 1. 8 Cards KPI (grade 4x2 no desktop) separando Mês Todo, Salário/Conta e Vale (VR/VA)
   const kpiCards = [
     {
-      label: `TOTAL RECEITAS (${mesLabel})`,
+      label: `RENDA MÊS TODO (${mesLabel})`,
       value: k.totalReceitas,
       colored: false,
+      iconName: 'paid',
+      sub: `Salário/Conta: ${formatBRL(k.receitasConta)} · Vale (VR/VA): ${formatBRL(k.receitasVale)}`
+    },
+    {
+      label: `SALÁRIO / EM CONTA (${mesLabel})`,
+      value: k.receitasConta,
+      colored: false,
       iconName: 'payments',
-      sub: `Recebido: ${formatBRL(cx.receitasRecebidas)} · Pendente: ${formatBRL(cx.receitasPendentes)}`
+      sub: `Recebido: ${formatBRL(cx.receitasContaRecebidas)} · Pendente: ${formatBRL(cx.receitasContaPendentes)}`
+    },
+    {
+      label: `SALDO DO VALE — VR/VA (${mesLabel})`,
+      value: k.saldoVale,
+      colored: true,
+      iconName: 'restaurant',
+      sub: `Recebido: ${formatBRL(k.receitasVale)} · Descontado: ${formatBRL(k.gastosVale)}`
     },
     {
       label: `TOTAL GASTOS (${mesLabel})`,
       value: k.totalGastos,
       colored: false,
       iconName: 'shopping_cart',
-      sub: `Pago: ${formatBRL(cx.gastosPagos)} · A pagar: ${formatBRL(cx.gastosPendentes + cx.gastosAtrasados)}`
+      sub: gastoParts.join(' · ')
     },
     {
-      label: `SALDO LÍQUIDO (${mesLabel})`,
-      value: k.saldoLiquido,
+      label: `SALDO LÍQUIDO EM CONTA (${mesLabel})`,
+      value: k.saldoConta,
       colored: true,
       iconName: 'account_balance_wallet',
-      sub: `Realizado em caixa: ${formatBRL(cx.saldoRealizado)}`
+      sub: `Caixa conta: ${formatBRL(cx.saldoRealizadoConta)} · Mês todo (c/ Vale): ${formatBRL(k.saldoLiquido)}`
     },
     { label: 'FATURA TOTAL CARTÕES', value: k.faturaCartoes, colored: false, iconName: 'credit_card' },
     { label: 'SALDO DEVEDOR DÍVIDAS', value: k.saldoDevedorDividas, colored: false, iconName: 'money_off' },
@@ -41,7 +76,7 @@ export function render(container, { state, filters, setState, today }) {
 
   const kpiGrid = h(
     'section',
-    { className: 'kpi-grid', 'aria-label': 'Indicadores principais' },
+    { className: 'kpi-grid kpi-grid-4', 'aria-label': 'Indicadores principais' },
     kpiCards.map((card) =>
       h(
         'div',
@@ -62,7 +97,21 @@ export function render(container, { state, filters, setState, today }) {
   const catTable = dataTable({
     columns: [
       { key: 'categoria', label: 'Categoria' },
-      { key: 'totalGasto', label: 'Total Gasto (R$)', align: 'num', render: (r) => formatBRL(r.totalGasto) },
+      {
+        key: 'totalGasto',
+        label: 'Total Gasto (R$)',
+        align: 'num',
+        render: (r) =>
+          renderValueWithNote(
+            formatBRL(r.totalGasto),
+            r.gastoVale > 0 ? `inclui ${formatBRL(r.gastoVale)} VR/VA` : ''
+          ),
+        renderTotal: (t) =>
+          renderValueWithNote(
+            formatBRL(t.totalGasto),
+            t.gastoVale > 0 ? `inclui ${formatBRL(t.gastoVale)} VR/VA` : ''
+          )
+      },
       { key: 'pctTotal', label: '% do Total', align: 'num', render: (r) => formatPct(r.pctTotal, 1) },
       {
         key: 'teto',
@@ -121,7 +170,7 @@ export function render(container, { state, filters, setState, today }) {
       ? h(
           'div',
           { className: 'budget-alert-banner' },
-          `Atenção: a soma dos tetos (${formatBRL(catResumo.total.teto)}) excede a receita do mês (${formatBRL(k.totalReceitas)}) em ${formatBRL(catResumo.total.teto - k.totalReceitas)}.`
+          `Atenção: a soma dos tetos (${formatBRL(catResumo.total.teto)}) excede a renda do mês todo (${formatBRL(k.totalReceitas)}) em ${formatBRL(catResumo.total.teto - k.totalReceitas)}.`
         )
       : null;
 
@@ -135,7 +184,7 @@ export function render(container, { state, filters, setState, today }) {
         'div',
         null,
         h('h2', { className: 'section-title' }, 'RESUMO DE GASTOS POR CATEGORIA'),
-        h('p', { className: 'section-subtitle' }, 'Consolida gastos do mês/ano filtrado, parcelas de Cartão e Dívidas do período, Assinaturas Ativas (sem duplicar) e Provisões "Guardando".')
+        h('p', { className: 'section-subtitle' }, 'Consolida gastos do mês/ano filtrado (incluindo VR/VA na categoria escolhida), parcelas de Cartão e Dívidas do período, Assinaturas Ativas (sem duplicar) e Provisões "Guardando".')
       )
     ),
     budgetWarning,
@@ -146,13 +195,35 @@ export function render(container, { state, filters, setState, today }) {
   const compTable = dataTable({
     columns: [
       { key: 'responsavel', label: 'Responsável' },
-      { key: 'receitas', label: 'Receitas (R$)', align: 'num', render: (r) => formatBRL(r.receitas) },
-      { key: 'despesas', label: 'Despesas (R$)', align: 'num', render: (r) => formatBRL(r.despesas) },
+      {
+        key: 'receitas',
+        label: 'Receitas (R$)',
+        align: 'num',
+        render: (r) =>
+          renderValueWithNote(
+            formatBRL(r.receitas),
+            r.receitasVale > 0 ? `Conta: ${formatBRL(r.receitasConta)} · Vale: ${formatBRL(r.receitasVale)}` : ''
+          )
+      },
+      {
+        key: 'despesas',
+        label: 'Despesas (R$)',
+        align: 'num',
+        render: (r) =>
+          renderValueWithNote(
+            formatBRL(r.despesas),
+            r.despesasVale > 0 ? `inclui ${formatBRL(r.despesasVale)} VR/VA` : ''
+          )
+      },
       {
         key: 'saldoLiquido',
         label: 'Saldo Líquido (R$)',
         align: 'num',
-        render: (r) => moneySpan(r.saldoLiquido, { colored: true })
+        render: (r) =>
+          renderValueWithNote(
+            moneySpan(r.saldoLiquido, { colored: true }),
+            r.receitasVale > 0 || r.despesasVale > 0 ? `Em conta: ${formatBRL(r.saldoConta)}` : ''
+          )
       },
       { key: 'investimentos', label: 'Investimentos (R$)', align: 'num', render: (r) => formatBRL(r.investimentos) },
       { key: 'dividas', label: 'Dívidas (R$)', align: 'num', render: (r) => formatBRL(r.dividas) }
@@ -189,7 +260,7 @@ export function render(container, { state, filters, setState, today }) {
           h(
             'div',
             { className: 'rateio-box' },
-            h('p', { className: 'rateio-box-title' }, 'Rateio Proporcional à Renda do Mês'),
+            h('p', { className: 'rateio-box-title' }, 'Rateio Proporcional à Renda em Conta'),
             h(
               'p',
               { className: 'rateio-box-line' },

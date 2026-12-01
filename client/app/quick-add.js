@@ -2,16 +2,25 @@ import {
   RESPONSAVEIS,
   CATEGORIAS,
   CATEGORIAS_RECEITA,
+  TIPOS_RECEBIMENTO,
   STATUS_RECEITA,
   STATUS_DESPESA,
   FORMAS_PAGAMENTO,
   CLASSES_ATIVO,
-  PERIODICIDADES_ASSINATURA,
-  isReceitaRecorrente
+  PERIODICIDADES_ASSINATURA
 } from './schema.js';
 import { generateId } from './storage.js';
-import { parseISODateParts, todayISO, monthName } from './format.js';
+import { parseISODateParts, defaultDateForFilters, monthName } from './format.js';
 import { openForm, toast } from './ui.js';
+import {
+  computeReceitaHint,
+  syncReceitaFields,
+  computeDespesaHint,
+  syncDespesaFields,
+  computeCartaoHint,
+  syncCartaoFields,
+  buildOutOfFilterSuffix
+} from './form-helpers.js';
 
 function resolveMesAno(isoDate) {
   const parts = parseISODateParts(isoDate);
@@ -32,10 +41,11 @@ export function buildQuickDespesa({
   formaPagamento,
   responsavel,
   data,
-  status = 'Pago'
+  status = 'Pago',
+  recorrente = false
 }) {
   const { mesRef, anoRef } = resolveMesAno(data);
-  return {
+  const item = {
     id: generateId('desp'),
     responsavel,
     data,
@@ -47,6 +57,10 @@ export function buildQuickDespesa({
     mesRef,
     anoRef
   };
+  if (recorrente) {
+    item.recorrente = true;
+  }
+  return item;
 }
 
 /**
@@ -106,68 +120,76 @@ export function buildQuickLancamentoCartao({
  */
 export async function openQuickAdd(kind, { state, filters, setState, today = new Date() }) {
   const defaultResp = filters?.visao && filters.visao !== 'Todos' ? filters.visao : 'Conjunto';
-  const defaultDate = todayISO(today);
-  const defaultYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const defaultDate = defaultDateForFilters(filters, today);
+  const defaultParts = parseISODateParts(defaultDate) || { mes: today.getMonth() + 1, ano: today.getFullYear() };
+  const defaultYm = `${defaultParts.ano}-${String(defaultParts.mes).padStart(2, '0')}`;
 
   if (kind === 'despesa') {
     const res = await openForm({
       title: 'Nova Despesa Rápida',
+      initialHint: computeDespesaHint(state, {
+        formaPagamento: 'PIX',
+        mesRef: defaultParts.mes,
+        anoRef: defaultParts.ano,
+        visao: defaultResp,
+        recorrente: false
+      }),
       values: {
         categoria: 'Alimentação',
         formaPagamento: 'PIX',
+        recorrenteModo: 'avulsa',
         responsavel: defaultResp,
         data: defaultDate,
         status: 'Pago'
       },
-      onFieldChange: (fieldName, val, _inputs, setHint) => {
-        if (fieldName === 'formaPagamento') {
-          setHint(
-            val === 'Cartão de Crédito'
-              ? 'Aviso: despesas em "Cartão de Crédito" não somam no Resumo para evitar duplicidade. Para compor a fatura e o Resumo, use "Compra no Cartão".'
-              : ''
-          );
-        }
+      onFieldChange: async (fieldName, val, inputs, setHint) => {
+        await syncDespesaFields({ state, fieldName, val, inputs, setHint, filters });
       },
       fields: [
         { name: 'descricao', label: 'Descrição do Gasto', type: 'text' },
         { name: 'valor', label: 'Valor (R$)', type: 'money', min: 0 },
         { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS },
         { name: 'formaPagamento', label: 'Forma de Pagamento', type: 'select', options: FORMAS_PAGAMENTO },
+        {
+          name: 'recorrenteModo',
+          label: 'Frequência',
+          type: 'select',
+          options: [
+            { value: 'avulsa', label: 'Avulsa (somente este mês)' },
+            { value: 'mensal', label: 'Fixa Mensal (repete todos os meses)' }
+          ]
+        },
         { name: 'status', label: 'Status', type: 'select', options: STATUS_DESPESA },
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS },
         { name: 'data', label: 'Data', type: 'date' }
       ]
     });
     if (!res) return;
-    const item = buildQuickDespesa(res);
+    const { recorrenteModo, ...rest } = res;
+    const item = buildQuickDespesa({ ...rest, recorrente: recorrenteModo === 'mensal' });
     setState((prev) => ({ ...prev, despesas: [...prev.despesas, item] }));
-    toast(`Despesa adicionada em ${monthName(item.mesRef)}/${item.anoRef}.`);
+    toast(`Despesa adicionada em ${monthName(item.mesRef)}/${item.anoRef}${buildOutOfFilterSuffix(item.mesRef, item.anoRef, filters)}.`);
     return;
   }
 
   if (kind === 'receita') {
+    const initialCat = 'Salário - CLT - Líquido';
     const res = await openForm({
       title: 'Nova Receita Rápida',
-      initialHint: 'Receitas em "Salário" e "VA e VR" permanecem ativas nos meses seguintes até serem removidas.',
+      initialHint: computeReceitaHint(initialCat),
       values: {
-        categoria: 'Salário',
+        tipoRecebimento: 'conta',
+        categoria: initialCat,
         responsavel: filters?.visao && filters.visao !== 'Todos' ? filters.visao : 'Ana',
         data: defaultDate,
         status: 'Recebido'
       },
-      onFieldChange: (fieldName, val, _inputs, setHint) => {
-        if (fieldName === 'categoria' && setHint) {
-          setHint(
-            isReceitaRecorrente(val)
-              ? 'Receitas em "Salário" e "VA e VR" permanecem ativas nos meses seguintes até serem removidas.'
-              : ''
-          );
-        }
-      },
+      onFieldChange: syncReceitaFields,
       fields: [
+        { name: 'tipoRecebimento', label: 'Tipo de Recebimento', type: 'select', options: TIPOS_RECEBIMENTO, transient: true },
+        { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS_RECEITA },
         { name: 'descricao', label: 'Fonte / Descrição', type: 'text' },
         { name: 'valor', label: 'Valor (R$)', type: 'money', min: 0 },
-        { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS_RECEITA },
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS },
         { name: 'data', label: 'Data', type: 'date' },
         { name: 'status', label: 'Status', type: 'select', options: STATUS_RECEITA }
@@ -176,7 +198,7 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
     if (!res) return;
     const item = buildQuickReceita(res);
     setState((prev) => ({ ...prev, receitas: [...prev.receitas, item] }));
-    toast(`Receita adicionada em ${monthName(item.mesRef)}/${item.anoRef}.`);
+    toast(`Receita adicionada em ${monthName(item.mesRef)}/${item.anoRef}${buildOutOfFilterSuffix(item.mesRef, item.anoRef, filters)}.`);
     return;
   }
 
@@ -186,17 +208,24 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
       await openQuickAdd('cartao', { state, filters, setState, today });
       return;
     }
+    const defaultCardId = state.cartoes[0].id;
     const res = await openForm({
       title: 'Compra no Cartão Rápida',
+      initialHint: computeCartaoHint(state.cartoes, defaultDate, defaultCardId, 1, 0),
       values: {
-        cartaoId: state.cartoes[0].id,
+        cartaoId: defaultCardId,
         totalParcelas: 1,
         categoria: 'Alimentação',
         responsavel: defaultResp,
         data: defaultDate
       },
+      onFieldChange: async (fieldName, _val, inputs, setHint) => {
+        await syncCartaoFields(state.cartoes, fieldName, inputs, setHint);
+      },
       fields: [
         { name: 'descricao', label: 'Descrição da Despesa', type: 'text' },
+        { name: 'totalParcelas', label: 'Total de Parcelas', type: 'int', min: 1, max: 120 },
+        { name: 'valorTotal', label: 'Valor Total (R$ — opcional)', type: 'money', min: 0, required: false, transient: true },
         { name: 'valorParcela', label: 'Valor da Parcela (R$)', type: 'money', min: 0 },
         {
           name: 'cartaoId',
@@ -204,7 +233,6 @@ export async function openQuickAdd(kind, { state, filters, setState, today = new
           type: 'select',
           options: state.cartoes.map((c) => ({ value: c.id, label: c.nome }))
         },
-        { name: 'totalParcelas', label: 'Total de Parcelas', type: 'int', min: 1, max: 120 },
         { name: 'categoria', label: 'Categoria', type: 'select', options: CATEGORIAS },
         { name: 'responsavel', label: 'Responsável', type: 'select', options: RESPONSAVEIS },
         { name: 'data', label: 'Data Compra', type: 'date' }

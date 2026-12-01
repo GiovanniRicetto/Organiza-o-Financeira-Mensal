@@ -1,6 +1,12 @@
 import { formatBRL, formatMesAno, formatPct, monthName } from '../format.js';
 import { RESPONSAVEIS } from '../schema.js';
-import { resumoMetas, evolucaoPatrimonial, registrarSnapshot, matchVisao } from '../calc.js';
+import {
+  resumoMetas,
+  evolucaoPatrimonial,
+  registrarSnapshot,
+  aplicarAporteMeta,
+  matchVisao
+} from '../calc.js';
 import { generateId } from '../storage.js';
 import { h, mdButton, dataTable, badge, progressBar, openForm, confirmDialog, toast, toastUndo, moneySpan } from '../ui.js';
 import { renderLineChart } from '../charts.js';
@@ -17,11 +23,10 @@ export function render(container, { state, filters, setState, today }) {
   const evolucao = evolucaoPatrimonial(patrimonioFiltrado);
 
   const abrirFormMeta = async (existing = null) => {
-    const defaultYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
     const res = await openForm({
       title: existing ? 'Editar Meta Financeira' : 'Nova Meta Financeira',
       values: existing || {
-        prazo: defaultYm,
+        prazo: targetYM,
         valorGuardado: 0,
         responsavel: filters.visao !== 'Todos' ? filters.visao : 'Conjunto'
       },
@@ -51,10 +56,9 @@ export function render(container, { state, filters, setState, today }) {
   };
 
   const abrirFormPatrimonio = async (existing = null) => {
-    const defaultYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
     const res = await openForm({
       title: existing ? 'Editar Registro Patrimonial' : 'Novo Registro Patrimonial',
-      values: existing || { periodo: defaultYm, investido: 0, dividas: 0, observacao: '' },
+      values: existing || { periodo: targetYM, investido: 0, dividas: 0, observacao: '' },
       fields: [
         { name: 'periodo', label: 'Mês/Ano', type: 'month' },
         { name: 'investido', label: 'Patrimônio Investido (R$)', type: 'money', min: 0 },
@@ -121,7 +125,36 @@ export function render(container, { state, filters, setState, today }) {
         objetivo: 'TOTAL GERAL CONSOLIDADO',
         ...metasData.metasTotais.geral
       },
-      onEdit: (m) => abrirFormMeta(m),
+      extraActions: [
+        {
+          icon: 'savings',
+          label: 'Registrar aporte na meta',
+          isVisible: (m) => m.status !== 'Concluída',
+          onClick: async (m) => {
+            const raw = state.metas.find((item) => item.id === m.id) || m;
+            const sugestao = Math.round((m.aporteMensalSugerido || 0) * 100) / 100;
+            const res = await openForm({
+              title: `Aportar na Meta — ${raw.objetivo}`,
+              initialHint: `Guardado atual: ${formatBRL(raw.valorGuardado)} de ${formatBRL(raw.valorAlvo)} (Faltam ${formatBRL(m.faltaGuardar)}).`,
+              values: { aporte: sugestao > 0 ? sugestao : 0 },
+              validate: (data) => (data.aporte <= 0 ? 'Informe um aporte maior que zero.' : null),
+              fields: [{ name: 'aporte', label: 'Valor do Aporte (R$)', type: 'money', min: 0.01 }]
+            });
+            if (!res) return;
+            setState((prev) => ({
+              ...prev,
+              metas: prev.metas.map((item) =>
+                item.id === raw.id ? aplicarAporteMeta(item, res.aporte) : item
+              )
+            }));
+            toast(`Aporte de ${formatBRL(res.aporte)} guardado para "${raw.objetivo}".`);
+          }
+        }
+      ],
+      onEdit: (m) => {
+        const raw = state.metas.find((item) => item.id === m.id) || m;
+        abrirFormMeta(raw);
+      },
       onDelete: async (m) => {
         const ok = await confirmDialog('Excluir Meta', `Deseja excluir a meta "${m.objetivo}"?`, 'Excluir');
         if (!ok) return;

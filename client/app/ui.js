@@ -89,6 +89,11 @@ const BADGE_CLASSES = {
   'Atrasado': 'badge-danger',
   'Atrasada': 'badge-danger',
   'Cancelar': 'badge-danger',
+  'Não soma (Cartão)': 'badge-warn',
+  'Cartão VR/VA': 'badge-ok',
+  'VR ou VA': 'badge-ok',
+  'Em Conta': 'badge-info',
+  'Fixa': 'badge-info',
   'Ana': 'badge-info',
   'Giovanni': 'badge-ok',
   'Conjunto': 'badge-neutral'
@@ -264,7 +269,8 @@ export function openForm({ title, fields, values = {}, initialHint = '', onField
             name: field.name,
             label: field.label,
             'menu-positioning': 'fixed',
-            required: field.required !== false
+            required: field.required !== false,
+            disabled: Boolean(field.disabled)
           },
           options.map((opt) =>
             h(
@@ -289,6 +295,7 @@ export function openForm({ title, fields, values = {}, initialHint = '', onField
           name: field.name,
           type: field.type,
           required: field.required !== false,
+          disabled: Boolean(field.disabled),
           value: rawVal ? String(rawVal) : ''
         });
         inputs.set(field.name, nativeInput);
@@ -309,7 +316,8 @@ export function openForm({ title, fields, values = {}, initialHint = '', onField
         id: inputId,
         name: field.name,
         label: field.label,
-        required: field.required !== false
+        required: field.required !== false,
+        disabled: Boolean(field.disabled)
       };
 
       if (field.type === 'money') {
@@ -378,12 +386,19 @@ export function openForm({ title, fields, values = {}, initialHint = '', onField
 
           for (const field of fields) {
             const el = inputs.get(field.name);
+            if (el.disabled) {
+              continue;
+            }
             const rawVal = el.value;
             const trimmedVal = typeof rawVal === 'string' ? rawVal.trim() : rawVal;
 
             if (field.required !== false && (trimmedVal === '' || trimmedVal === null || trimmedVal === undefined)) {
               showValidationError(`O campo "${field.label}" é obrigatório.`, el);
               return;
+            }
+
+            if (field.transient) {
+              continue;
             }
 
             if (field.type === 'money') {
@@ -435,7 +450,12 @@ export function openForm({ title, fields, values = {}, initialHint = '', onField
           }
 
           if (validate) {
-            const customError = validate(out);
+            const rawValues = {};
+            for (const f of fields) {
+              const el = inputs.get(f.name);
+              if (!el.disabled) rawValues[f.name] = el.value;
+            }
+            const customError = validate(out, rawValues);
             if (customError) {
               showValidationError(customError);
               return;
@@ -537,6 +557,59 @@ export function confirmDialog(title, message, confirmLabel = 'Confirmar') {
 
     dialog.addEventListener('closed', () => {
       finish(confirmed);
+      dialog.remove();
+      openerEl?.focus?.();
+    });
+
+    document.body.appendChild(dialog);
+    dialog.show();
+  });
+}
+
+/**
+ * Abre um diálogo com múltiplas escolhas e retorna o `value` escolhido ou null ao cancelar.
+ */
+export function choiceDialog({ title, message, choices = [] }) {
+  return new Promise((resolve) => {
+    const openerEl = document.activeElement;
+    const dialog = h('md-dialog', { className: 'md-form-dialog' });
+    let settled = false;
+    let selected = null;
+
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    dialog.append(
+      h('div', { slot: 'headline' }, title),
+      h('div', { slot: 'content' }, h('p', null, message)),
+      h(
+        'div',
+        { slot: 'actions', className: 'choice-dialog-actions' },
+        mdButton({
+          variant: 'text',
+          label: 'Cancelar',
+          onClick: () => dialog.close()
+        }),
+        ...choices.map((ch) =>
+          mdButton({
+            variant: ch.variant || 'tonal',
+            label: ch.label,
+            icon: ch.icon || null,
+            onClick: () => {
+              selected = ch.value;
+              finish(selected);
+              dialog.close();
+            }
+          })
+        )
+      )
+    );
+
+    dialog.addEventListener('closed', () => {
+      finish(selected);
       dialog.remove();
       openerEl?.focus?.();
     });
